@@ -8,6 +8,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -85,7 +86,7 @@ const state = {
   user: null,
   unsubWall: null,
   classId: "main",
-  sessionId: "today",
+  sessionId: todayKey(),
   session: {
     className: "示範班級",
     classSize: 30,
@@ -107,6 +108,7 @@ if (firebaseReady) {
   onAuthStateChanged(state.auth, user => {
     state.user = user;
     updateAuthUi();
+    if (user) loadCurrentSession();
   });
 }
 
@@ -138,12 +140,13 @@ function bindUi() {
   $("#teacherLogoutBtn").addEventListener("click", teacherLogout);
   $("#saveSessionBtn").addEventListener("click", saveTeacherSession);
   $("#loadTeacherDataBtn").addEventListener("click", loadTeacherData);
+  $("#clearTodayBtn").addEventListener("click", clearTodayData);
   $("#exportCsvBtn").addEventListener("click", exportCsv);
 }
 
 function setDefaultInputs() {
   $("#teacherClassId").value = "main";
-  $("#teacherSessionId").value = "today";
+  $("#teacherSessionId").value = todayKey();
   $("#teacherClassName").value = "示範班級";
 }
 
@@ -207,6 +210,8 @@ async function loadCurrentSession() {
     if (snap.exists()) {
       state.session = normalizeSession(snap.data());
       updateSessionUi();
+    } else if (state.user?.email) {
+      await saveTeacherSession({ silent: true });
     }
   } catch (error) {
     toast(error.message || "班級設定讀取失敗，先使用預設設定。");
@@ -486,7 +491,7 @@ function updateAuthUi() {
   $("#teacherEmail").textContent = loggedIn ? `已登入：${state.user.email}` : "尚未登入。";
 }
 
-async function saveTeacherSession() {
+async function saveTeacherSession(options = {}) {
   const classId = cleanId($("#teacherClassId").value);
   const sessionId = cleanId($("#teacherSessionId").value);
   if (!classId || !sessionId) return toast("缺少內部班級設定。");
@@ -506,7 +511,7 @@ async function saveTeacherSession() {
 
   if (!firebaseReady) {
     saveLocalDemo();
-    toast("示範模式：已更新活動設定。");
+    if (!options.silent) toast("示範模式：已更新活動設定。");
     return;
   }
   if (!state.user?.email) return toast("請先用教師 Google 帳號登入。");
@@ -521,7 +526,7 @@ async function saveTeacherSession() {
     ...session,
     updatedAt: serverTimestamp()
   }, { merge: true });
-  toast("活動已建立 / 更新。");
+  if (!options.silent) toast("活動已建立 / 更新。");
 }
 
 async function loadTeacherData() {
@@ -543,6 +548,49 @@ async function loadTeacherData() {
   state.teacherRows = snap.docs.map(docSnap => normalizeTeacherEntry(docSnap.data()));
   renderTeacherRows();
   toast("已讀取完整打卡資料。");
+}
+
+async function clearTodayData() {
+  const classId = cleanId($("#teacherClassId").value);
+  const sessionId = cleanId($("#teacherSessionId").value) || todayKey();
+  if (!confirm(`確定清空 ${sessionId} 的今日打卡嗎？這只會刪除今天的情緒點、完整留言與支持句，不會刪班級設定。`)) {
+    return;
+  }
+
+  if (!firebaseReady) {
+    state.publicEntries = [];
+    state.teacherRows = [];
+    state.selected = null;
+    state.selectedWords = [];
+    state.selectedSeat = null;
+    saveLocalDemo();
+    updateWall();
+    renderTeacherRows();
+    renderSelectedPoint();
+    renderRecommendedWords();
+    toast("示範模式：已清空今日打卡。");
+    return;
+  }
+  if (!state.user?.email) return toast("請先用教師 Google 帳號登入。");
+
+  const groups = [
+    await getDocs(checkinsRef(classId, sessionId)),
+    await getDocs(publicEntriesRef(classId, sessionId)),
+    await getDocs(supportsRef(classId, sessionId))
+  ];
+  const deletes = groups.flatMap(snap => snap.docs.map(docSnap => deleteDoc(docSnap.ref)));
+  await Promise.all(deletes);
+
+  state.publicEntries = [];
+  state.teacherRows = [];
+  state.selected = null;
+  state.selectedWords = [];
+  state.selectedSeat = null;
+  updateWall();
+  renderTeacherRows();
+  renderSelectedPoint();
+  renderRecommendedWords();
+  toast("今日打卡已清空，班級設定與其他日期資料已保留。");
 }
 
 function renderTeacherRows() {
@@ -622,7 +670,7 @@ function updateSessionUi() {
 }
 
 function loadDemoData() {
-  const saved = JSON.parse(localStorage.getItem("classEmotionRadarDemo") || "null");
+  const saved = JSON.parse(localStorage.getItem(demoStorageKey()) || "null");
   if (saved) {
     state.session = saved.session || state.session;
     state.publicEntries = saved.publicEntries || [];
@@ -644,11 +692,15 @@ function loadDemoData() {
 }
 
 function saveLocalDemo() {
-  localStorage.setItem("classEmotionRadarDemo", JSON.stringify({
+  localStorage.setItem(demoStorageKey(), JSON.stringify({
     session: state.session,
     publicEntries: state.publicEntries,
     teacherRows: state.teacherRows
   }));
+}
+
+function demoStorageKey() {
+  return `classEmotionRadarDemo:${state.sessionId || todayKey()}`;
 }
 
 function classRef(classId) {
@@ -673,6 +725,10 @@ function publicEntriesRef(classId, sessionId) {
 
 function publicEntryRef(classId, sessionId, seatNo) {
   return doc(state.db, "classes", classId, "sessions", sessionId, "publicEntries", String(seatNo));
+}
+
+function supportsRef(classId, sessionId) {
+  return collection(state.db, "classes", classId, "sessions", sessionId, "supports");
 }
 
 function normalizeSession(data) {
@@ -723,6 +779,16 @@ function getQuadrantFill(quadrant) {
 
 function gradeLabel(gradeBand) {
   return { lower: "低年級", middle: "中年級", upper: "高年級" }[gradeBand] || "中年級";
+}
+
+function todayKey(date = new Date()) {
+  const taipei = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Taipei",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).format(date);
+  return taipei;
 }
 
 function cleanId(value) {
