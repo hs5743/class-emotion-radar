@@ -1,10 +1,10 @@
 window.CLASS_EMOTION_RADAR_FIREBASE_CONFIG = {
-  apiKey: "PASTE_YOUR_API_KEY",
-  authDomain: "PASTE_YOUR_PROJECT_ID.firebaseapp.com",
-  projectId: "PASTE_YOUR_PROJECT_ID",
-  storageBucket: "PASTE_YOUR_PROJECT_ID.firebasestorage.app",
-  messagingSenderId: "PASTE_YOUR_SENDER_ID",
-  appId: "PASTE_YOUR_APP_ID"
+  apiKey: "AIzaSyAPHiRtOa2ajJJ6Uebj7wKjseKJef9DPvQ",
+  authDomain: "class-emotion-radar.firebaseapp.com",
+  projectId: "class-emotion-radar",
+  storageBucket: "class-emotion-radar.firebasestorage.app",
+  messagingSenderId: "233166352927",
+  appId: "1:233166352927:web:7950eb16aab471e882db2a"
 };
 
 window.CLASS_EMOTION_RADAR_ADMIN_EMAILS = [
