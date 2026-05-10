@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>班級情緒雷達</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./firebase-config.js"></script>
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <p class="eyebrow">MOOD METER</p>
+      <h1>班級情緒雷達</h1>
+    </div>
+    <nav class="tabs" aria-label="主要頁籤">
+      <button class="tab is-active" data-view="studentView">學生打卡</button>
+      <button class="tab" data-view="wallView">即時展示牆</button>
+      <button class="tab" data-view="teacherView">教師端</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="studentView" class="view is-active">
+      <div class="workspace student-layout">
+        <section class="panel setup-panel">
+          <div class="panel-head">
+            <p class="eyebrow">STEP 1</p>
+            <h2>點選你的座號</h2>
+          </div>
+          <div class="seat-legend" aria-label="座號顏色說明">
+            <span><i class="legend-dot empty"></i>未打卡</span>
+            <span><i class="legend-dot yellow"></i>黃區</span>
+            <span><i class="legend-dot green"></i>綠區</span>
+            <span><i class="legend-dot blue"></i>藍區</span>
+            <span><i class="legend-dot red"></i>紅區</span>
+          </div>
+          <div id="seatGrid" class="seat-grid" aria-label="座號選擇"></div>
+          <p id="seatHint" class="hint">請先點選自己的座號。已打卡座號會以情緒區顏色標示。</p>
+        </section>
+
+        <section class="panel meter-panel">
+          <div class="panel-head">
+            <p class="eyebrow">STEP 2</p>
+            <h2>我現在在哪裡？</h2>
+          </div>
+          <div class="meter-wrap">
+            <div class="axis-label top">高能量 / 活力</div>
+            <div class="axis-label bottom">低能量 / 安靜</div>
+            <div class="axis-label left">低愉悅 / 不舒服</div>
+            <div class="axis-label right">高愉悅 / 舒適</div>
+            <button id="moodMeter" class="mood-meter" aria-label="情緒儀表，點選目前位置">
+              <span class="quad red">紅區</span>
+              <span class="quad yellow">黃區</span>
+              <span class="quad blue">藍區</span>
+              <span class="quad green">綠區</span>
+              <span id="selectedDot" class="selected-dot" hidden></span>
+            </button>
+          </div>
+          <div class="selection-summary">
+            <b id="quadrantLabel">尚未選擇</b>
+            <span id="coordLabel">請在儀表板上點一個位置</span>
+          </div>
+        </section>
+
+        <section class="panel vocab-panel">
+          <div class="panel-head">
+            <p class="eyebrow">STEP 3</p>
+            <h2>哪些詞比較接近？</h2>
+          </div>
+          <div id="wordChips" class="word-chips" aria-live="polite"></div>
+          <p class="hint">可選 1 到 3 個。系統會依你點的位置推薦附近詞彙。</p>
+
+          <div class="sentence-grid">
+            <label>
+              我覺得＿＿，因為＿＿
+              <textarea id="messageInput" maxlength="120" placeholder="可留空，只有老師看得到"></textarea>
+            </label>
+            <label>
+              我現在需要＿＿
+              <input id="needInput" maxlength="60" placeholder="可留空，只有老師看得到">
+            </label>
+          </div>
+          <button id="submitBtn" class="primary-btn">送出情緒打卡</button>
+        </section>
+      </div>
+    </section>
+
+    <section id="wallView" class="view">
+      <div class="workspace">
+        <section class="panel wall-header">
+          <div>
+            <p class="eyebrow">LIVE WALL</p>
+            <h2 id="wallTitle">班級情緒天氣</h2>
+            <p id="wallSubtitle" class="hint">展示牆只顯示座號、位置、象限與情緒詞，不顯示自由文字。</p>
+          </div>
+          <div class="wall-actions">
+            <button id="refreshWallBtn" class="ghost-btn">重新整理</button>
+          </div>
+        </section>
+
+        <section class="dashboard-grid">
+          <article class="stat-card yellow"><b id="yellowCount">0</b><span>黃區 舒適高能量</span></article>
+          <article class="stat-card green"><b id="greenCount">0</b><span>綠區 舒適低能量</span></article>
+          <article class="stat-card blue"><b id="blueCount">0</b><span>藍區 不舒服低能量</span></article>
+          <article class="stat-card red"><b id="redCount">0</b><span>紅區 不舒服高能量</span></article>
+        </section>
+
+        <section class="wall-layout">
+          <div class="panel public-meter-panel">
+            <div id="publicMeter" class="public-meter" aria-label="班級情緒點"></div>
+          </div>
+          <aside class="panel">
+            <div class="panel-head">
+              <p class="eyebrow">WORDS</p>
+              <h2>今日高頻情緒詞</h2>
+            </div>
+            <ol id="topWords" class="top-list"></ol>
+            <div class="support-box">
+              <h3>送一句支持</h3>
+              <div class="field-grid compact">
+                <label>
+                  我的座號
+                  <input id="supportFromSeat" type="number" min="1" max="99">
+                </label>
+                <label>
+                  給座號
+                  <input id="supportToSeat" type="number" min="1" max="99">
+                </label>
+              </div>
+              <div id="supportCards" class="support-cards"></div>
+            </div>
+          </aside>
+        </section>
+      </div>
+    </section>
+
+    <section id="teacherView" class="view">
+      <div class="workspace teacher-layout">
+        <section class="panel">
+          <div class="panel-head">
+            <p class="eyebrow">TEACHER</p>
+            <h2>教師登入與活動設定</h2>
+          </div>
+          <div id="teacherAuthBox" class="auth-box">
+            <button id="teacherLoginBtn" class="primary-btn">使用 Google 登入</button>
+            <button id="teacherLogoutBtn" class="ghost-btn" hidden>登出</button>
+            <p id="teacherEmail" class="hint">尚未登入。</p>
+          </div>
+          <input id="teacherClassId" type="hidden" value="main">
+          <input id="teacherSessionId" type="hidden" value="today">
+          <p class="hint">此版本以單一班級每日打卡為主，學生不需要輸入班級代碼或活動代碼。</p>
+          <div class="field-grid">
+            <label>
+              班級名稱
+              <input id="teacherClassName" placeholder="例如 五年二班">
+            </label>
+            <label>
+              座號上限
+              <input id="teacherClassSize" type="number" min="1" max="99" value="30">
+            </label>
+            <label>
+              詞彙模式
+              <select id="teacherVocabMode">
+                <option value="simple">簡化詞彙</option>
+                <option value="full">完整 10x10 詞彙</option>
+              </select>
+            </label>
+            <label>
+              年級層級
+              <select id="teacherGradeBand">
+                <option value="lower">低年級</option>
+                <option value="middle" selected>中年級</option>
+                <option value="upper">高年級</option>
+              </select>
+            </label>
+          </div>
+          <div class="button-row">
+            <button id="saveSessionBtn" class="primary-btn">建立 / 更新活動</button>
+            <button id="loadTeacherDataBtn" class="ghost-btn">讀取教師資料</button>
+            <button id="exportCsvBtn" class="ghost-btn">匯出 CSV</button>
+          </div>
+          <p class="hint">教師清單儲存在私有 class 文件；學生展示牆不會讀取教師 Email。</p>
+        </section>
+
+        <section class="panel teacher-data-panel">
+          <div class="panel-head">
+            <p class="eyebrow">PRIVATE</p>
+            <h2>完整打卡資料</h2>
+          </div>
+          <div id="riskSummary" class="risk-summary"></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>座號</th>
+                  <th>象限</th>
+                  <th>情緒詞</th>
+                  <th>原因</th>
+                  <th>需要</th>
+                  <th>時間</th>
+                </tr>
+              </thead>
+              <tbody id="teacherRows"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel vocab-map-panel">
+          <div class="panel-head">
+            <p class="eyebrow">VOCABULARY</p>
+            <h2>完整情緒詞彙地圖</h2>
+          </div>
+          <div id="vocabGrid" class="vocab-grid"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

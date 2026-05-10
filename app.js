@@ -1,0 +1,771 @@
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
+import {
+  getAuth,
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut
+} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  getFirestore,
+  increment,
+  onSnapshot,
+  orderBy,
+  query,
+  runTransaction,
+  serverTimestamp,
+  setDoc,
+  updateDoc
+} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
+
+const firebaseConfig = window.CLASS_EMOTION_RADAR_FIREBASE_CONFIG || {};
+const adminEmails = window.CLASS_EMOTION_RADAR_ADMIN_EMAILS || [];
+const firebaseReady = Boolean(firebaseConfig.projectId && !String(firebaseConfig.projectId).startsWith("PASTE_"));
+
+const supportCards = [
+  { id: "heard", text: "我聽見你了" },
+  { id: "together", text: "你不是一個人" },
+  { id: "breathe", text: "先慢慢呼吸" },
+  { id: "cheer", text: "我為你加油" },
+  { id: "rest", text: "可以先休息一下" },
+  { id: "thanks", text: "謝謝你說出來" }
+];
+
+const quadrantMeta = {
+  yellow: { label: "黃區 舒適 × 高能量", color: "#b98300" },
+  green: { label: "綠區 舒適 × 低能量", color: "#487d42" },
+  blue: { label: "藍區 不舒服 × 低能量", color: "#397889" },
+  red: { label: "紅區 不舒服 × 高能量", color: "#af4946" }
+};
+
+const simpleWords = {
+  yellow: {
+    lower: ["開心", "興奮", "期待", "有活力", "快樂", "好玩", "想參加", "很棒"],
+    middle: ["開心", "興奮", "期待", "有活力", "自信", "雀躍", "受到鼓舞", "充滿幹勁", "樂觀", "驕傲"],
+    upper: ["雀躍", "自信", "受到肯定", "充滿希望", "迫不及待", "受到鼓舞", "成就感", "熱情", "興奮", "樂觀"]
+  },
+  green: {
+    lower: ["平靜", "放鬆", "安心", "舒服", "滿足", "安全", "溫暖", "休息好了"],
+    middle: ["平靜", "放鬆", "安心", "舒服", "滿足", "穩定", "被支持", "自在", "知足", "沉著"],
+    upper: ["安定", "釋然", "有安全感", "心裡踏實", "沉著", "自在", "滿足", "平衡", "柔和", "寧靜"]
+  },
+  blue: {
+    lower: ["難過", "累", "孤單", "失望", "不想說話", "無力", "害羞", "想休息"],
+    middle: ["難過", "失落", "疲憊", "孤單", "委屈", "沮喪", "無力", "被忽略", "灰心", "受傷"],
+    upper: ["失落", "疲憊", "被忽略", "委屈", "受傷", "沮喪", "無力", "空空的", "孤立", "灰心"]
+  },
+  red: {
+    lower: ["生氣", "緊張", "害怕", "煩", "急", "想哭", "嚇到", "壓力大"],
+    middle: ["生氣", "緊張", "焦慮", "煩躁", "壓力大", "驚慌", "不安", "委屈", "害怕", "快忍不住"],
+    upper: ["焦慮", "煩躁", "緊繃", "憤怒", "驚慌", "防衛", "不知所措", "被威脅", "壓迫", "快失控"]
+  }
+};
+
+const fullGrid = [
+  ["火大", "驚慌", "壓力重", "坐立難安", "震驚", "驚喜", "振奮", "歡慶", "心花開", "欣喜"],
+  ["憤怒", "氣沖沖", "挫折", "緊繃", "錯愕", "活躍", "愉悅", "有動力", "受啟發", "興高采烈"],
+  ["生氣", "擔心", "著急", "緊張", "不安", "精神充足", "生氣勃勃", "興奮", "樂觀", "熱情"],
+  ["焦慮", "憂心", "在意", "被惹惱", "被打擾", "開心", "專注", "快樂", "驕傲", "激動"],
+  ["反感", "困擾", "關心", "忐忑", "不太高興", "愉快", "欣喜", "有希望", "好玩", "幸福"],
+  ["厭煩", "沉悶", "失望", "低落", "提不起勁", "自在", "隨和", "知足", "有愛", "滿意"],
+  ["悲觀", "悶悶的", "洩氣", "難過", "無聊", "平靜", "安全", "滿意", "感謝", "感動"],
+  ["疏離", "悲傷", "孤單", "心碎", "疲累", "放鬆", "冷靜", "安穩", "有福氣", "平衡"],
+  ["沮喪", "抑鬱", "不想理人", "精疲力盡", "疲乏", "柔和", "沉思", "和平", "舒適", "無憂"],
+  ["絕望", "無望", "孤寂", "耗盡", "枯竭", "想睡", "安於現況", "平寧", "安適", "安詳"]
+];
+
+const state = {
+  app: null,
+  db: null,
+  auth: null,
+  user: null,
+  unsubWall: null,
+  classId: "main",
+  sessionId: "today",
+  session: {
+    className: "示範班級",
+    classSize: 30,
+    vocabMode: "simple",
+    gradeBand: "middle",
+    open: true
+  },
+  selectedSeat: null,
+  selected: null,
+  selectedWords: [],
+  publicEntries: [],
+  teacherRows: []
+};
+
+if (firebaseReady) {
+  state.app = initializeApp(firebaseConfig);
+  state.db = getFirestore(state.app);
+  state.auth = getAuth(state.app);
+  onAuthStateChanged(state.auth, user => {
+    state.user = user;
+    updateAuthUi();
+  });
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  bindUi();
+  renderSupportCards();
+  renderVocabGrid();
+  setDefaultInputs();
+  loadDemoData();
+  renderSeatGrid();
+  renderRecommendedWords();
+  updateWall();
+  loadCurrentSession();
+  subscribeWall(false);
+  updateAuthUi();
+  if (!firebaseReady) {
+    toast("目前使用示範模式。填入 firebase-config.js 後即可連接資料庫。");
+  }
+});
+
+function bindUi() {
+  document.querySelectorAll(".tab").forEach(tab => {
+    tab.addEventListener("click", () => showView(tab.dataset.view));
+  });
+  $("#moodMeter").addEventListener("click", handleMeterClick);
+  $("#submitBtn").addEventListener("click", submitCheckin);
+  $("#refreshWallBtn").addEventListener("click", () => subscribeWall(true));
+  $("#teacherLoginBtn").addEventListener("click", teacherLogin);
+  $("#teacherLogoutBtn").addEventListener("click", teacherLogout);
+  $("#saveSessionBtn").addEventListener("click", saveTeacherSession);
+  $("#loadTeacherDataBtn").addEventListener("click", loadTeacherData);
+  $("#exportCsvBtn").addEventListener("click", exportCsv);
+}
+
+function setDefaultInputs() {
+  $("#teacherClassId").value = "main";
+  $("#teacherSessionId").value = "today";
+  $("#teacherClassName").value = "示範班級";
+}
+
+function showView(viewId) {
+  document.querySelectorAll(".tab").forEach(tab => tab.classList.toggle("is-active", tab.dataset.view === viewId));
+  document.querySelectorAll(".view").forEach(view => view.classList.toggle("is-active", view.id === viewId));
+  if (viewId === "wallView") subscribeWall(false);
+}
+
+function handleMeterClick(event) {
+  const rect = event.currentTarget.getBoundingClientRect();
+  const x = clamp(((event.clientX - rect.left) / rect.width) * 100, 0, 100);
+  const yTop = clamp(((event.clientY - rect.top) / rect.height) * 100, 0, 100);
+  const y = 100 - yTop;
+  const quadrant = getQuadrant(x, y);
+  state.selected = { x: Math.round(x), y: Math.round(y), quadrant };
+  state.selectedWords = [];
+  renderSelectedPoint();
+  renderRecommendedWords();
+}
+
+function renderSelectedPoint() {
+  const dot = $("#selectedDot");
+  if (!state.selected) {
+    dot.hidden = true;
+    $("#quadrantLabel").textContent = "尚未選擇";
+    $("#coordLabel").textContent = "請在儀表板上點一個位置";
+    return;
+  }
+  dot.hidden = false;
+  dot.style.left = `${state.selected.x}%`;
+  dot.style.top = `${100 - state.selected.y}%`;
+  $("#quadrantLabel").textContent = quadrantMeta[state.selected.quadrant].label;
+  $("#coordLabel").textContent = `愉悅 ${state.selected.x}｜能量 ${state.selected.y}`;
+}
+
+function renderRecommendedWords() {
+  const box = $("#wordChips");
+  box.innerHTML = "";
+  if (!state.selected) {
+    box.innerHTML = "<p class='hint'>先在情緒儀表板上點選位置，這裡會出現推薦詞彙。</p>";
+    return;
+  }
+
+  const words = getRecommendedWords(state.selected);
+  words.forEach(word => {
+    const btn = document.createElement("button");
+    btn.className = "word-chip";
+    btn.type = "button";
+    btn.textContent = word;
+    btn.classList.toggle("is-selected", state.selectedWords.includes(word));
+    btn.addEventListener("click", () => toggleWord(word));
+    box.appendChild(btn);
+  });
+}
+
+async function loadCurrentSession() {
+  if (!firebaseReady) return;
+  try {
+    const snap = await getDoc(sessionRef(state.classId, state.sessionId));
+    if (snap.exists()) {
+      state.session = normalizeSession(snap.data());
+      updateSessionUi();
+    }
+  } catch (error) {
+    toast(error.message || "班級設定讀取失敗，先使用預設設定。");
+  }
+}
+
+function renderSeatGrid() {
+  const box = $("#seatGrid");
+  const classSize = clamp(Number(state.session.classSize) || 30, 1, 99);
+  const checkedBySeat = new Map(state.publicEntries.map(entry => [Number(entry.seatNo), entry]));
+  box.innerHTML = "";
+  for (let seat = 1; seat <= classSize; seat += 1) {
+    const entry = checkedBySeat.get(seat);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "seat-btn";
+    btn.textContent = seat;
+    btn.classList.toggle("is-selected", state.selectedSeat === seat);
+    if (entry?.quadrant) {
+      btn.classList.add("is-checked", entry.quadrant);
+      btn.title = `${seat}號已打卡：${entry.emotionWords.join("、")}`;
+    } else {
+      btn.title = `${seat}號尚未打卡`;
+    }
+    btn.addEventListener("click", () => selectSeat(seat));
+    box.appendChild(btn);
+  }
+  updateSeatHint();
+}
+
+function selectSeat(seatNo) {
+  state.selectedSeat = seatNo;
+  const existing = state.publicEntries.find(entry => Number(entry.seatNo) === seatNo);
+  if (existing) {
+    state.selected = {
+      x: Number(existing.x),
+      y: Number(existing.y),
+      quadrant: existing.quadrant || getQuadrant(Number(existing.x), Number(existing.y))
+    };
+    state.selectedWords = [...(existing.emotionWords || [])].slice(0, 3);
+    $("#supportFromSeat").value = seatNo;
+    toast(`${seatNo}號已打卡，可重新調整情緒。`);
+  } else {
+    state.selected = null;
+    state.selectedWords = [];
+    $("#messageInput").value = "";
+    $("#needInput").value = "";
+    $("#supportFromSeat").value = seatNo;
+  }
+  renderSeatGrid();
+  renderSelectedPoint();
+  renderRecommendedWords();
+}
+
+function updateSeatHint() {
+  const done = state.publicEntries.length;
+  const total = clamp(Number(state.session.classSize) || 30, 1, 99);
+  $("#seatHint").textContent = state.selectedSeat
+    ? `目前選擇 ${state.selectedSeat} 號。已打卡 ${done} / ${total} 人。`
+    : `請先點選自己的座號。已打卡 ${done} / ${total} 人。`;
+}
+
+function toggleWord(word) {
+  if (state.selectedWords.includes(word)) {
+    state.selectedWords = state.selectedWords.filter(item => item !== word);
+  } else if (state.selectedWords.length < 3) {
+    state.selectedWords.push(word);
+  } else {
+    toast("最多選 3 個情緒詞。");
+  }
+  renderRecommendedWords();
+}
+
+function getRecommendedWords(selected) {
+  const mode = state.session.vocabMode || "simple";
+  const gradeBand = state.session.gradeBand || "middle";
+  if (mode === "simple") {
+    return simpleWords[selected.quadrant][gradeBand] || simpleWords[selected.quadrant].middle;
+  }
+
+  const col = clamp(Math.ceil(selected.x / 10), 1, 10) - 1;
+  const row = 10 - clamp(Math.ceil(selected.y / 10), 1, 10);
+  const nearby = [];
+  for (let r = row - 1; r <= row + 1; r += 1) {
+    for (let c = col - 1; c <= col + 1; c += 1) {
+      if (fullGrid[r]?.[c]) nearby.push(fullGrid[r][c].trim());
+    }
+  }
+  const fallback = simpleWords[selected.quadrant][gradeBand] || [];
+  return [...new Set([...nearby, ...fallback])].slice(0, 12);
+}
+
+async function submitCheckin() {
+  const seatNo = Number(state.selectedSeat);
+  if (!state.selected) return toast("請先在情緒儀表板上點選位置。");
+  if (!Number.isInteger(seatNo) || seatNo < 1 || seatNo > 99) return toast("請先點選自己的座號。");
+  if (state.selectedWords.length < 1) return toast("請至少選 1 個情緒詞。");
+
+  const entry = {
+    seatNo,
+    x: state.selected.x,
+    y: state.selected.y,
+    quadrant: state.selected.quadrant,
+    emotionWords: state.selectedWords,
+    supportCount: 0,
+    updatedAt: new Date().toISOString()
+  };
+  const privateEntry = {
+    ...entry,
+    studentMessage: sanitize($("#messageInput").value, 120),
+    needText: sanitize($("#needInput").value, 60)
+  };
+
+  if (!firebaseReady) {
+    upsertLocalEntry(entry, privateEntry);
+    toast("示範模式：已更新展示牆。");
+    return;
+  }
+
+  const checkin = {
+    ...privateEntry,
+    studentMessage: privateEntry.studentMessage,
+    needText: privateEntry.needText,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  };
+  const currentPublicSnap = await getDoc(publicEntryRef(state.classId, state.sessionId, seatNo));
+  const publicEntry = {
+    seatNo,
+    x: entry.x,
+    y: entry.y,
+    quadrant: entry.quadrant,
+    emotionWords: entry.emotionWords,
+    supportCount: Number(currentPublicSnap.data()?.supportCount) || 0,
+    updatedAt: serverTimestamp()
+  };
+
+  await setDoc(checkinRef(state.classId, state.sessionId, seatNo), checkin, { merge: true });
+  await setDoc(publicEntryRef(state.classId, state.sessionId, seatNo), publicEntry, { merge: true });
+  toast("已送出，展示牆會即時更新。");
+}
+
+function upsertLocalEntry(publicEntry, privateEntry) {
+  state.publicEntries = state.publicEntries.filter(item => item.seatNo !== publicEntry.seatNo).concat(publicEntry);
+  state.teacherRows = state.teacherRows.filter(item => item.seatNo !== privateEntry.seatNo).concat(privateEntry);
+  saveLocalDemo();
+  updateWall();
+  renderTeacherRows();
+}
+
+function subscribeWall(forceToast) {
+  if (state.unsubWall) {
+    state.unsubWall();
+    state.unsubWall = null;
+  }
+
+  if (!firebaseReady) {
+    loadDemoData();
+    updateWall();
+    if (forceToast) toast("已重新整理示範展示牆。");
+    return;
+  }
+
+  const q = query(publicEntriesRef(state.classId, state.sessionId), orderBy("seatNo", "asc"));
+  state.unsubWall = onSnapshot(q, snap => {
+    state.publicEntries = snap.docs.map(docSnap => normalizePublicEntry(docSnap.data()));
+    updateWall();
+  }, error => {
+    toast(error.message || "展示牆讀取失敗。");
+  });
+  if (forceToast) toast("正在同步展示牆。");
+}
+
+function updateWall() {
+  const entries = [...state.publicEntries].sort((a, b) => a.seatNo - b.seatNo);
+  $("#wallTitle").textContent = `${state.session.className || state.classId} 情緒天氣`;
+  const counts = { yellow: 0, green: 0, blue: 0, red: 0 };
+  entries.forEach(entry => { counts[entry.quadrant] = (counts[entry.quadrant] || 0) + 1; });
+  $("#yellowCount").textContent = counts.yellow;
+  $("#greenCount").textContent = counts.green;
+  $("#blueCount").textContent = counts.blue;
+  $("#redCount").textContent = counts.red;
+  renderPublicMeter(entries);
+  renderTopWords(entries);
+  renderSeatGrid();
+}
+
+function renderPublicMeter(entries) {
+  const meter = $("#publicMeter");
+  meter.innerHTML = "";
+  entries.forEach(entry => {
+    const dot = document.createElement("button");
+    dot.className = "public-dot";
+    dot.type = "button";
+    dot.style.left = `${entry.x}%`;
+    dot.style.top = `${100 - entry.y}%`;
+    dot.style.background = quadrantMeta[entry.quadrant]?.color || "#333";
+    dot.textContent = entry.seatNo;
+    dot.title = `${entry.seatNo}號：${entry.emotionWords.join("、")}`;
+    meter.appendChild(dot);
+  });
+}
+
+function renderTopWords(entries) {
+  const counts = new Map();
+  entries.flatMap(entry => entry.emotionWords || []).forEach(word => {
+    counts.set(word, (counts.get(word) || 0) + 1);
+  });
+  const list = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
+  $("#topWords").innerHTML = list.length
+    ? list.map(([word, count]) => `<li>${escapeHtml(word)}：${count} 人</li>`).join("")
+    : "<li>尚無情緒詞資料</li>";
+}
+
+function renderSupportCards() {
+  const box = $("#supportCards");
+  box.innerHTML = "";
+  supportCards.forEach(card => {
+    const btn = document.createElement("button");
+    btn.className = "support-card";
+    btn.type = "button";
+    btn.textContent = card.text;
+    btn.addEventListener("click", () => sendSupport(card.id));
+    box.appendChild(btn);
+  });
+}
+
+async function sendSupport(cardId) {
+  const fromSeat = Number($("#supportFromSeat").value);
+  const toSeat = Number($("#supportToSeat").value);
+  if (!Number.isInteger(fromSeat) || !Number.isInteger(toSeat)) return toast("請輸入我的座號與想支持的座號。");
+  if (fromSeat === toSeat) return toast("請選一位同學送出支持。");
+
+  if (!firebaseReady) {
+    const entry = state.publicEntries.find(item => item.seatNo === toSeat);
+    if (entry) entry.supportCount = (entry.supportCount || 0) + 1;
+    updateWall();
+    saveLocalDemo();
+    toast("已送出支持句卡。");
+    return;
+  }
+
+  const supportDoc = doc(collection(state.db, "classes", state.classId, "sessions", state.sessionId, "supports"));
+  await runTransaction(state.db, async tx => {
+    tx.set(supportDoc, {
+      fromSeat,
+      toSeat,
+      supportCardId: cardId,
+      createdAt: serverTimestamp()
+    });
+    tx.update(publicEntryRef(state.classId, state.sessionId, toSeat), {
+      supportCount: increment(1),
+      updatedAt: serverTimestamp()
+    });
+  });
+  toast("已送出支持句卡。");
+}
+
+async function teacherLogin() {
+  if (!firebaseReady) return toast("請先填入 firebase-config.js。");
+  const result = await signInWithPopup(state.auth, new GoogleAuthProvider());
+  const email = result.user?.email || "";
+  if (adminEmails.length && !adminEmails.includes(email)) {
+    toast("這個帳號不在本機教師白名單，仍需通過 Firestore 班級教師清單。");
+  }
+}
+
+async function teacherLogout() {
+  if (!state.auth) return;
+  await signOut(state.auth);
+}
+
+function updateAuthUi() {
+  const loggedIn = Boolean(state.user);
+  $("#teacherLoginBtn").hidden = loggedIn;
+  $("#teacherLogoutBtn").hidden = !loggedIn;
+  $("#teacherEmail").textContent = loggedIn ? `已登入：${state.user.email}` : "尚未登入。";
+}
+
+async function saveTeacherSession() {
+  const classId = cleanId($("#teacherClassId").value);
+  const sessionId = cleanId($("#teacherSessionId").value);
+  if (!classId || !sessionId) return toast("缺少內部班級設定。");
+
+  const session = {
+    className: sanitize($("#teacherClassName").value, 40) || classId,
+    classSize: clamp(Number($("#teacherClassSize").value) || 30, 1, 99),
+    vocabMode: $("#teacherVocabMode").value,
+    gradeBand: $("#teacherGradeBand").value,
+    open: true
+  };
+
+  state.classId = classId;
+  state.sessionId = sessionId;
+  state.session = session;
+  updateSessionUi();
+
+  if (!firebaseReady) {
+    saveLocalDemo();
+    toast("示範模式：已更新活動設定。");
+    return;
+  }
+  if (!state.user?.email) return toast("請先用教師 Google 帳號登入。");
+
+  await setDoc(classRef(classId), {
+    className: session.className,
+    classSize: session.classSize,
+    teacherEmails: [state.user.email],
+    updatedAt: serverTimestamp()
+  }, { merge: true });
+  await setDoc(sessionRef(classId, sessionId), {
+    ...session,
+    updatedAt: serverTimestamp()
+  }, { merge: true });
+  toast("活動已建立 / 更新。");
+}
+
+async function loadTeacherData() {
+  const classId = cleanId($("#teacherClassId").value);
+  const sessionId = cleanId($("#teacherSessionId").value);
+  if (!classId || !sessionId) return toast("缺少內部班級設定。");
+  state.classId = classId;
+  state.sessionId = sessionId;
+
+  if (!firebaseReady) {
+    loadDemoData();
+    renderTeacherRows();
+    toast("已讀取示範教師資料。");
+    return;
+  }
+  if (!state.user?.email) return toast("請先用教師 Google 帳號登入。");
+
+  const snap = await getDocs(query(checkinsRef(classId, sessionId), orderBy("seatNo", "asc")));
+  state.teacherRows = snap.docs.map(docSnap => normalizeTeacherEntry(docSnap.data()));
+  renderTeacherRows();
+  toast("已讀取完整打卡資料。");
+}
+
+function renderTeacherRows() {
+  const rows = [...state.teacherRows].sort((a, b) => a.seatNo - b.seatNo);
+  $("#teacherRows").innerHTML = rows.length ? rows.map(row => `
+    <tr>
+      <td>${row.seatNo}</td>
+      <td>${escapeHtml(quadrantMeta[row.quadrant]?.label || row.quadrant)}</td>
+      <td>${escapeHtml((row.emotionWords || []).join("、"))}</td>
+      <td>${escapeHtml(row.studentMessage || "")}</td>
+      <td>${escapeHtml(row.needText || "")}</td>
+      <td>${escapeHtml(formatTime(row.updatedAt))}</td>
+    </tr>
+  `).join("") : "<tr><td colspan='6'>尚無完整打卡資料</td></tr>";
+  renderRiskSummary(rows);
+}
+
+function renderRiskSummary(rows) {
+  const riskRows = rows.filter(row => ["red", "blue"].includes(row.quadrant));
+  const sensitiveWords = ["被忽略", "受傷", "快失控", "絕望", "無望", "被威脅", "孤單", "委屈"];
+  const wordRows = rows.filter(row => (row.emotionWords || []).some(word => sensitiveWords.includes(word)));
+  const box = $("#riskSummary");
+  box.innerHTML = "";
+  [
+    `紅/藍區學生：${riskRows.length} 位`,
+    `含關懷詞彙：${wordRows.length} 位`,
+    `今日打卡總數：${rows.length} 筆`
+  ].forEach(text => {
+    const item = document.createElement("div");
+    item.className = "risk-pill";
+    item.textContent = text;
+    box.appendChild(item);
+  });
+}
+
+function exportCsv() {
+  const rows = state.teacherRows;
+  if (!rows.length) return toast("目前沒有可匯出的教師資料。");
+  const headers = ["seatNo", "quadrant", "emotionWords", "studentMessage", "needText", "x", "y", "updatedAt"];
+  const csv = [
+    headers.join(","),
+    ...rows.map(row => headers.map(key => csvCell(Array.isArray(row[key]) ? row[key].join("、") : row[key] ?? "")).join(","))
+  ].join("\n");
+  const blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${state.classId}-${state.sessionId}-emotion-radar.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function renderVocabGrid() {
+  const grid = $("#vocabGrid");
+  grid.innerHTML = "";
+  fullGrid.forEach((row, rowIndex) => {
+    row.forEach((word, colIndex) => {
+      const cell = document.createElement("div");
+      const x = (colIndex + 1) * 10;
+      const y = 100 - rowIndex * 10;
+      const quadrant = getQuadrant(x, y);
+      cell.className = "vocab-cell";
+      cell.style.background = `color-mix(in srgb, ${getQuadrantFill(quadrant)} 55%, white)`;
+      cell.innerHTML = `<b>${escapeHtml(word.trim())}</b><span>愉悅 ${x}｜能量 ${y}</span>`;
+      grid.appendChild(cell);
+    });
+  });
+}
+
+function updateSessionUi() {
+  $("#teacherClassName").value = state.session.className || "";
+  $("#teacherClassSize").value = state.session.classSize || 30;
+  $("#teacherVocabMode").value = state.session.vocabMode || "simple";
+  $("#teacherGradeBand").value = state.session.gradeBand || "middle";
+  renderSeatGrid();
+  renderRecommendedWords();
+}
+
+function loadDemoData() {
+  const saved = JSON.parse(localStorage.getItem("classEmotionRadarDemo") || "null");
+  if (saved) {
+    state.session = saved.session || state.session;
+    state.publicEntries = saved.publicEntries || [];
+    state.teacherRows = saved.teacherRows || [];
+  } else {
+    state.publicEntries = [
+      { seatNo: 3, x: 72, y: 76, quadrant: "yellow", emotionWords: ["期待", "有活力"], supportCount: 1, updatedAt: new Date().toISOString() },
+      { seatNo: 8, x: 63, y: 34, quadrant: "green", emotionWords: ["安心"], supportCount: 2, updatedAt: new Date().toISOString() },
+      { seatNo: 12, x: 28, y: 42, quadrant: "blue", emotionWords: ["疲憊", "失落"], supportCount: 0, updatedAt: new Date().toISOString() },
+      { seatNo: 19, x: 33, y: 82, quadrant: "red", emotionWords: ["緊張", "壓力大"], supportCount: 1, updatedAt: new Date().toISOString() }
+    ];
+    state.teacherRows = state.publicEntries.map(item => ({
+      ...item,
+      studentMessage: item.seatNo === 19 ? "等一下要報告，我怕自己講不好。" : "",
+      needText: item.seatNo === 12 ? "想安靜一下" : ""
+    }));
+  }
+  updateSessionUi();
+}
+
+function saveLocalDemo() {
+  localStorage.setItem("classEmotionRadarDemo", JSON.stringify({
+    session: state.session,
+    publicEntries: state.publicEntries,
+    teacherRows: state.teacherRows
+  }));
+}
+
+function classRef(classId) {
+  return doc(state.db, "classes", classId);
+}
+
+function sessionRef(classId, sessionId) {
+  return doc(state.db, "classes", classId, "sessions", sessionId);
+}
+
+function checkinsRef(classId, sessionId) {
+  return collection(state.db, "classes", classId, "sessions", sessionId, "checkins");
+}
+
+function checkinRef(classId, sessionId, seatNo) {
+  return doc(state.db, "classes", classId, "sessions", sessionId, "checkins", String(seatNo));
+}
+
+function publicEntriesRef(classId, sessionId) {
+  return collection(state.db, "classes", classId, "sessions", sessionId, "publicEntries");
+}
+
+function publicEntryRef(classId, sessionId, seatNo) {
+  return doc(state.db, "classes", classId, "sessions", sessionId, "publicEntries", String(seatNo));
+}
+
+function normalizeSession(data) {
+  return {
+    className: sanitize(data.className, 40) || "班級情緒天氣",
+    classSize: clamp(Number(data.classSize) || 30, 1, 99),
+    vocabMode: data.vocabMode === "full" ? "full" : "simple",
+    gradeBand: ["lower", "middle", "upper"].includes(data.gradeBand) ? data.gradeBand : "middle",
+    open: data.open !== false
+  };
+}
+
+function normalizePublicEntry(data) {
+  return {
+    seatNo: Number(data.seatNo) || 0,
+    x: clamp(Number(data.x) || 50, 0, 100),
+    y: clamp(Number(data.y) || 50, 0, 100),
+    quadrant: data.quadrant || getQuadrant(Number(data.x) || 50, Number(data.y) || 50),
+    emotionWords: Array.isArray(data.emotionWords) ? data.emotionWords.map(word => sanitize(word, 12)).slice(0, 3) : [],
+    supportCount: Number(data.supportCount) || 0,
+    updatedAt: data.updatedAt?.toDate ? data.updatedAt.toDate().toISOString() : String(data.updatedAt || "")
+  };
+}
+
+function normalizeTeacherEntry(data) {
+  return {
+    ...normalizePublicEntry(data),
+    studentMessage: sanitize(data.studentMessage, 120),
+    needText: sanitize(data.needText, 60)
+  };
+}
+
+function getQuadrant(x, y) {
+  if (x >= 50 && y >= 50) return "yellow";
+  if (x >= 50 && y < 50) return "green";
+  if (x < 50 && y < 50) return "blue";
+  return "red";
+}
+
+function getQuadrantFill(quadrant) {
+  return {
+    yellow: "#f7de8a",
+    green: "#b8d9a8",
+    blue: "#a9d3dc",
+    red: "#efa1a0"
+  }[quadrant] || "#eee";
+}
+
+function gradeLabel(gradeBand) {
+  return { lower: "低年級", middle: "中年級", upper: "高年級" }[gradeBand] || "中年級";
+}
+
+function cleanId(value) {
+  return String(value || "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 32);
+}
+
+function sanitize(value, maxLength) {
+  return String(value || "").replace(/[<>]/g, "").replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, maxLength);
+}
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#039;"
+  }[char]));
+}
+
+function csvCell(value) {
+  return `"${String(value).replace(/"/g, '""')}"`;
+}
+
+function formatTime(value) {
+  if (!value) return "";
+  if (value.toDate) return value.toDate().toLocaleString("zh-TW");
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString("zh-TW");
+}
+
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
+}
+
+function $(selector) {
+  return document.querySelector(selector);
+}
+
+function toast(message) {
+  const box = $("#toast");
+  box.textContent = message;
+  box.classList.add("is-visible");
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => box.classList.remove("is-visible"), 2800);
+}

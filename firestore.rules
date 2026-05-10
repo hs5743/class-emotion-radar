@@ -1,0 +1,180 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null && request.auth.token.email is string;
+    }
+
+    function isTeacher(classId) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/classes/$(classId))
+        && request.auth.token.email in get(/databases/$(database)/documents/classes/$(classId)).data.teacherEmails;
+    }
+
+    function isCreatorTeacher() {
+      return signedIn()
+        && request.resource.data.teacherEmails is list
+        && request.auth.token.email in request.resource.data.teacherEmails;
+    }
+
+    function sessionIsOpen(classId, sessionId) {
+      return exists(/databases/$(database)/documents/classes/$(classId)/sessions/$(sessionId))
+        && get(/databases/$(database)/documents/classes/$(classId)/sessions/$(sessionId)).data.open == true;
+    }
+
+    function isValidSeat(value) {
+      return value is int && value >= 1 && value <= 99;
+    }
+
+    function isValidCoordinate(value) {
+      return value is int && value >= 0 && value <= 100;
+    }
+
+    function isValidQuadrant(value) {
+      return value in ['yellow', 'green', 'blue', 'red'];
+    }
+
+    function isShortText(value, maxLength) {
+      return value is string && value.size() <= maxLength;
+    }
+
+    function isValidWord(value) {
+      return value is string && value.size() >= 1 && value.size() <= 12;
+    }
+
+    function isWordList(value) {
+      return value is list
+        && value.size() >= 1
+        && value.size() <= 3
+        && (
+          (value.size() == 1 && isValidWord(value[0]))
+          || (value.size() == 2 && isValidWord(value[0]) && isValidWord(value[1]))
+          || (value.size() == 3 && isValidWord(value[0]) && isValidWord(value[1]) && isValidWord(value[2]))
+        );
+    }
+
+    function validPublicEntry() {
+      return request.resource.data.keys().hasOnly([
+          'seatNo',
+          'x',
+          'y',
+          'quadrant',
+          'emotionWords',
+          'supportCount',
+          'updatedAt'
+        ])
+        && isValidSeat(request.resource.data.seatNo)
+        && isValidCoordinate(request.resource.data.x)
+        && isValidCoordinate(request.resource.data.y)
+        && isValidQuadrant(request.resource.data.quadrant)
+        && isWordList(request.resource.data.emotionWords)
+        && request.resource.data.supportCount is int
+        && request.resource.data.supportCount >= 0
+        && request.resource.data.supportCount <= 999;
+    }
+
+    function validCheckin() {
+      return request.resource.data.keys().hasOnly([
+          'seatNo',
+          'x',
+          'y',
+          'quadrant',
+          'emotionWords',
+          'supportCount',
+          'studentMessage',
+          'needText',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidSeat(request.resource.data.seatNo)
+        && isValidCoordinate(request.resource.data.x)
+        && isValidCoordinate(request.resource.data.y)
+        && isValidQuadrant(request.resource.data.quadrant)
+        && isWordList(request.resource.data.emotionWords)
+        && request.resource.data.supportCount is int
+        && request.resource.data.supportCount >= 0
+        && request.resource.data.supportCount <= 999
+        && isShortText(request.resource.data.studentMessage, 120)
+        && isShortText(request.resource.data.needText, 60);
+    }
+
+    function validSupport() {
+      return request.resource.data.keys().hasOnly([
+          'fromSeat',
+          'toSeat',
+          'supportCardId',
+          'createdAt'
+        ])
+        && isValidSeat(request.resource.data.fromSeat)
+        && isValidSeat(request.resource.data.toSeat)
+        && request.resource.data.fromSeat != request.resource.data.toSeat
+        && request.resource.data.supportCardId in [
+          'heard',
+          'together',
+          'breathe',
+          'cheer',
+          'rest',
+          'thanks'
+        ];
+    }
+
+    match /classes/{classId} {
+      allow create: if isCreatorTeacher()
+        && request.resource.data.keys().hasOnly([
+          'className',
+          'classSize',
+          'teacherEmails',
+          'updatedAt'
+        ])
+        && isShortText(request.resource.data.className, 40)
+        && request.resource.data.classSize is int
+        && request.resource.data.classSize >= 1
+        && request.resource.data.classSize <= 99;
+      allow get, update, delete: if isTeacher(classId);
+      allow list: if false;
+
+      match /sessions/{sessionId} {
+        allow get, list: if true;
+        allow create, update, delete: if isTeacher(classId)
+          && request.resource.data.keys().hasOnly([
+            'className',
+            'classSize',
+            'vocabMode',
+            'gradeBand',
+            'open',
+            'updatedAt'
+          ])
+          && isShortText(request.resource.data.className, 40)
+          && request.resource.data.classSize is int
+          && request.resource.data.classSize >= 1
+          && request.resource.data.classSize <= 99
+          && request.resource.data.vocabMode in ['simple', 'full']
+          && request.resource.data.gradeBand in ['lower', 'middle', 'upper']
+          && request.resource.data.open is bool;
+
+        match /checkins/{seatDoc} {
+          allow get, list: if isTeacher(classId);
+          allow create, update: if sessionIsOpen(classId, sessionId) && validCheckin();
+          allow delete: if isTeacher(classId);
+        }
+
+        match /publicEntries/{seatDoc} {
+          allow get, list: if true;
+          allow create, update: if sessionIsOpen(classId, sessionId) && validPublicEntry();
+          allow delete: if isTeacher(classId);
+        }
+
+        match /supports/{supportId} {
+          allow get, list: if isTeacher(classId);
+          allow create: if sessionIsOpen(classId, sessionId) && validSupport();
+          allow update: if false;
+          allow delete: if isTeacher(classId);
+        }
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
