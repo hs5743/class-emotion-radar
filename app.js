@@ -109,7 +109,10 @@ if (firebaseReady) {
   onAuthStateChanged(state.auth, user => {
     state.user = user;
     updateAuthUi();
-    if (user) loadCurrentSession();
+    if (user) {
+      loadCurrentSession();
+      if (isConfiguredTeacher()) loadTeacherData({ silent: true });
+    }
   });
 }
 
@@ -118,6 +121,7 @@ document.addEventListener("DOMContentLoaded", () => {
   renderSupportCards();
   renderVocabGrid();
   setDefaultInputs();
+  bindModalUi();
   loadDemoData();
   renderTodayDisplay();
   renderSeatGrid();
@@ -146,6 +150,13 @@ function bindUi() {
   $("#loadTeacherDataBtn").addEventListener("click", loadTeacherData);
   $("#clearTodayBtn").addEventListener("click", clearTodayData);
   $("#exportCsvBtn").addEventListener("click", exportCsv);
+}
+
+function bindModalUi() {
+  $("#closeStudentModal").addEventListener("click", closeStudentModal);
+  $("#studentModal").addEventListener("click", event => {
+    if (event.target.id === "studentModal") closeStudentModal();
+  });
 }
 
 function setDefaultInputs() {
@@ -222,7 +233,7 @@ function renderSelectedPoint() {
   dot.style.left = `${state.selected.x}%`;
   dot.style.top = `${100 - state.selected.y}%`;
   $("#quadrantLabel").textContent = quadrantMeta[state.selected.quadrant].label;
-  $("#coordLabel").textContent = `愉悅 ${state.selected.x}｜能量 ${state.selected.y}`;
+  $("#coordLabel").textContent = describeSelection(state.selected);
 }
 
 function renderRecommendedWords() {
@@ -333,6 +344,9 @@ function getRecommendedWords(selected) {
   if (mode === "simple") {
     return simpleWords[selected.quadrant][gradeBand] || simpleWords[selected.quadrant].middle;
   }
+  if (gradeBand === "lower") {
+    return simpleWords[selected.quadrant].lower;
+  }
 
   const col = clamp(Math.ceil(selected.x / 10), 1, 10) - 1;
   const row = 10 - clamp(Math.ceil(selected.y / 10), 1, 10);
@@ -388,6 +402,7 @@ async function submitCheckin() {
     quadrant: entry.quadrant,
     emotionWords: entry.emotionWords,
     supportCount: Number(currentPublicSnap.data()?.supportCount) || 0,
+    supportCards: Array.isArray(currentPublicSnap.data()?.supportCards) ? currentPublicSnap.data().supportCards.slice(0, 3) : [],
     updatedAt: serverTimestamp()
   };
 
@@ -421,6 +436,7 @@ function subscribeWall(forceToast) {
   state.unsubWall = onSnapshot(q, snap => {
     state.publicEntries = snap.docs.map(docSnap => normalizePublicEntry(docSnap.data()));
     updateWall();
+    if (isConfiguredTeacher()) loadTeacherData({ silent: true });
     loadEmotionHistory();
   }, error => {
     toast(error.message || "展示牆讀取失敗。");
@@ -440,6 +456,7 @@ function updateWall() {
   renderPublicMeter(entries);
   renderTopWords(entries);
   renderSeatGrid();
+  renderTeacherRows();
 }
 
 function renderPublicMeter(entries) {
@@ -454,8 +471,26 @@ function renderPublicMeter(entries) {
     dot.style.background = quadrantMeta[entry.quadrant]?.color || "#333";
     dot.textContent = entry.seatNo;
     dot.title = `${entry.seatNo}號：${entry.emotionWords.join("、")}`;
+    dot.addEventListener("click", () => openStudentModal(entry));
     meter.appendChild(dot);
   });
+}
+
+function openStudentModal(entry) {
+  $("#modalSeatTitle").textContent = `${entry.seatNo} 號`;
+  $("#modalMoodInfo").innerHTML = `
+    <span class="modal-chip">${escapeHtml(quadrantMeta[entry.quadrant]?.label || entry.quadrant)}</span>
+    <p>${escapeHtml((entry.emotionWords || []).join("、") || "尚未選擇情緒詞")}</p>
+  `;
+  const supportIds = Array.isArray(entry.supportCards) ? entry.supportCards : [];
+  $("#modalSupportList").innerHTML = supportIds.length
+    ? supportIds.map(id => `<span class="support-card">${escapeHtml(resolveSupportText(id))}</span>`).join("")
+    : "<p class='hint'>目前還沒有收到支持句。</p>";
+  $("#studentModal").hidden = false;
+}
+
+function closeStudentModal() {
+  $("#studentModal").hidden = true;
 }
 
 function renderTopWords(entries) {
@@ -561,6 +596,10 @@ function renderSupportCards() {
   });
 }
 
+function resolveSupportText(cardId) {
+  return supportCards.find(card => card.id === cardId)?.text || "收到一張支持卡";
+}
+
 async function sendSupport(cardId) {
   const fromSeat = Number($("#supportFromSeat").value);
   const toSeat = Number($("#supportToSeat").value);
@@ -569,7 +608,10 @@ async function sendSupport(cardId) {
 
   if (!firebaseReady) {
     const entry = state.publicEntries.find(item => item.seatNo === toSeat);
-    if (entry) entry.supportCount = (entry.supportCount || 0) + 1;
+    if (entry) {
+      entry.supportCount = (entry.supportCount || 0) + 1;
+      entry.supportCards = [cardId, ...(entry.supportCards || [])].slice(0, 3);
+    }
     updateWall();
     saveLocalDemo();
     toast("已送出支持句卡。");
@@ -578,14 +620,18 @@ async function sendSupport(cardId) {
 
   const supportDoc = doc(collection(state.db, "classes", state.classId, "sessions", state.sessionId, "supports"));
   await runTransaction(state.db, async tx => {
+    const publicRef = publicEntryRef(state.classId, state.sessionId, toSeat);
+    const publicSnap = await tx.get(publicRef);
+    const currentCards = Array.isArray(publicSnap.data()?.supportCards) ? publicSnap.data().supportCards : [];
     tx.set(supportDoc, {
       fromSeat,
       toSeat,
       supportCardId: cardId,
       createdAt: serverTimestamp()
     });
-    tx.update(publicEntryRef(state.classId, state.sessionId, toSeat), {
+    tx.update(publicRef, {
       supportCount: increment(1),
+      supportCards: [cardId, ...currentCards].slice(0, 3),
       updatedAt: serverTimestamp()
     });
   });
@@ -666,10 +712,11 @@ async function saveTeacherSession(options = {}) {
     ...session,
     updatedAt: serverTimestamp()
   }, { merge: true });
+  if (isConfiguredTeacher()) await loadTeacherData({ silent: true });
   if (!options.silent) toast("活動已建立 / 更新。");
 }
 
-async function loadTeacherData() {
+async function loadTeacherData(options = {}) {
   const classId = cleanId($("#teacherClassId").value);
   const sessionId = cleanId($("#teacherSessionId").value);
   if (!classId || !sessionId) return toast("缺少內部班級設定。");
@@ -679,15 +726,23 @@ async function loadTeacherData() {
   if (!firebaseReady) {
     loadDemoData();
     renderTeacherRows();
-    toast("已讀取示範教師資料。");
+    if (!options.silent) toast("已讀取示範教師資料。");
     return;
   }
   if (!state.user?.email) return toast("請先用教師 Google 帳號登入。");
 
-  const snap = await getDocs(query(checkinsRef(classId, sessionId), orderBy("seatNo", "asc")));
-  state.teacherRows = snap.docs.map(docSnap => normalizeTeacherEntry(docSnap.data()));
-  renderTeacherRows();
-  toast("已讀取完整打卡資料。");
+  try {
+    const snap = await getDocs(query(checkinsRef(classId, sessionId), orderBy("seatNo", "asc")));
+    state.teacherRows = snap.docs.map(docSnap => normalizeTeacherEntry(docSnap.data()));
+    renderTeacherRows();
+    if (!options.silent) toast("已重新讀取今天完整打卡資料。");
+  } catch (error) {
+    state.teacherRows = [];
+    renderTeacherRows();
+    const status = $("#teacherDataStatus");
+    if (status) status.textContent = error.message || "完整資料讀取失敗，請檢查教師權限。";
+    if (!options.silent) toast(error.message || "完整資料讀取失敗。");
+  }
 }
 
 async function clearTodayData() {
@@ -735,6 +790,16 @@ async function clearTodayData() {
 
 function renderTeacherRows() {
   const rows = [...state.teacherRows].sort((a, b) => a.seatNo - b.seatNo);
+  const status = $("#teacherDataStatus");
+  if (status) {
+    if (rows.length) {
+      status.textContent = `已讀取 ${state.sessionId} 的完整打卡資料，共 ${rows.length} 筆。`;
+    } else if (state.publicEntries.length) {
+      status.textContent = "展示牆已有打卡，但完整留言資料尚未讀到，請重新整理或檢查權限。";
+    } else {
+      status.textContent = "今天尚無完整打卡資料。";
+    }
+  }
   $("#teacherRows").innerHTML = rows.length ? rows.map(row => `
     <tr>
       <td>${row.seatNo}</td>
@@ -744,7 +809,7 @@ function renderTeacherRows() {
       <td>${escapeHtml(row.needText || "")}</td>
       <td>${escapeHtml(formatTime(row.updatedAt))}</td>
     </tr>
-  `).join("") : "<tr><td colspan='6'>尚無完整打卡資料</td></tr>";
+  `).join("") : "<tr><td colspan='6'>今天尚無完整打卡資料</td></tr>";
   renderRiskSummary(rows);
 }
 
@@ -789,9 +854,9 @@ function renderVocabGrid() {
   fullGrid.forEach((row, rowIndex) => {
     row.forEach((word, colIndex) => {
       const cell = document.createElement("div");
-      const x = (colIndex + 1) * 10;
-      const y = 100 - rowIndex * 10;
-      const quadrant = getQuadrant(x, y);
+      const x = colIndex * 10 + 5;
+      const y = 95 - rowIndex * 10;
+      const quadrant = getGridQuadrant(colIndex, rowIndex);
       cell.className = "vocab-cell";
       cell.style.background = `color-mix(in srgb, ${getQuadrantFill(quadrant)} 55%, white)`;
       cell.innerHTML = `<b>${escapeHtml(word.trim())}</b><span>愉悅 ${x}｜能量 ${y}</span>`;
@@ -805,6 +870,8 @@ function updateSessionUi() {
   $("#teacherClassSize").value = state.session.classSize || 30;
   $("#teacherVocabMode").value = state.session.vocabMode || "simple";
   $("#teacherGradeBand").value = state.session.gradeBand || "middle";
+  const subtitle = $("#classSubtitle");
+  if (subtitle) subtitle.textContent = `${state.session.className || "今日"}｜今日情緒天氣`;
   renderSeatGrid();
   renderRecommendedWords();
 }
@@ -822,6 +889,10 @@ function loadDemoData() {
       { seatNo: 12, x: 28, y: 42, quadrant: "blue", emotionWords: ["疲憊", "失落"], supportCount: 0, updatedAt: new Date().toISOString() },
       { seatNo: 19, x: 33, y: 82, quadrant: "red", emotionWords: ["緊張", "壓力大"], supportCount: 1, updatedAt: new Date().toISOString() }
     ];
+    state.publicEntries = state.publicEntries.map(entry => ({
+      supportCards: entry.supportCount ? ["cheer"] : [],
+      ...entry
+    }));
     state.teacherRows = state.publicEntries.map(item => ({
       ...item,
       studentMessage: item.seatNo === 19 ? "等一下要報告，我怕自己講不好。" : "",
@@ -889,6 +960,7 @@ function normalizePublicEntry(data) {
     quadrant: data.quadrant || getQuadrant(Number(data.x) || 50, Number(data.y) || 50),
     emotionWords: Array.isArray(data.emotionWords) ? data.emotionWords.map(word => sanitize(word, 12)).slice(0, 3) : [],
     supportCount: Number(data.supportCount) || 0,
+    supportCards: Array.isArray(data.supportCards) ? data.supportCards.map(id => sanitize(id, 20)).slice(0, 3) : [],
     updatedAt: data.updatedAt?.toDate ? data.updatedAt.toDate().toISOString() : String(data.updatedAt || "")
   };
 }
@@ -906,6 +978,19 @@ function getQuadrant(x, y) {
   if (x >= 50 && y < 50) return "green";
   if (x < 50 && y < 50) return "blue";
   return "red";
+}
+
+function getGridQuadrant(colIndex, rowIndex) {
+  if (colIndex >= 5 && rowIndex <= 4) return "yellow";
+  if (colIndex >= 5 && rowIndex >= 5) return "green";
+  if (colIndex <= 4 && rowIndex >= 5) return "blue";
+  return "red";
+}
+
+function describeSelection(selected) {
+  const feeling = selected.x >= 50 ? "舒服" : "不太舒服";
+  const energy = selected.y >= 50 ? "比較有力或激動" : "比較想安靜或休息";
+  return `你現在比較像：${feeling}，而且${energy}。`;
 }
 
 function getQuadrantFill(quadrant) {

@@ -61,6 +61,7 @@ service cloud.firestore {
           'quadrant',
           'emotionWords',
           'supportCount',
+          'supportCards',
           'updatedAt'
         ])
         && isValidSeat(request.resource.data.seatNo)
@@ -70,7 +71,8 @@ service cloud.firestore {
         && isWordList(request.resource.data.emotionWords)
         && request.resource.data.supportCount is int
         && request.resource.data.supportCount >= 0
-        && request.resource.data.supportCount <= 999;
+        && request.resource.data.supportCount <= 999
+        && isSupportCardList(request.resource.data.supportCards);
     }
 
     function validCheckin() {
@@ -116,6 +118,29 @@ service cloud.firestore {
           'rest',
           'thanks'
         ];
+    }
+
+    function isSupportCardList(value) {
+      return value is list
+        && value.size() <= 3
+        && (
+          value.size() == 0
+          || (
+            value.size() == 1
+            && value[0] in ['heard', 'together', 'breathe', 'cheer', 'rest', 'thanks']
+          )
+          || (
+            value.size() == 2
+            && value[0] in ['heard', 'together', 'breathe', 'cheer', 'rest', 'thanks']
+            && value[1] in ['heard', 'together', 'breathe', 'cheer', 'rest', 'thanks']
+          )
+          || (
+            value.size() >= 3
+            && value[0] in ['heard', 'together', 'breathe', 'cheer', 'rest', 'thanks']
+            && value[1] in ['heard', 'together', 'breathe', 'cheer', 'rest', 'thanks']
+            && value[2] in ['heard', 'together', 'breathe', 'cheer', 'rest', 'thanks']
+          )
+        );
     }
 
     match /classes/{classId} {

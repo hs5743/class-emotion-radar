@@ -72,6 +72,12 @@ h1 {
   font-weight: 800;
 }
 
+.class-subtitle {
+  margin: 6px 0 0;
+  color: var(--primary-dark);
+  font-weight: 900;
+}
+
 h2 {
   margin-bottom: 0;
   font-size: 1.35rem;
@@ -422,6 +428,20 @@ textarea {
   margin-top: 18px;
 }
 
+.teacher-note-box {
+  margin-top: 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  padding: 12px;
+}
+
+.teacher-note-box summary {
+  cursor: pointer;
+  color: var(--primary-dark);
+  font-weight: 900;
+}
+
 .wall-header {
   display: flex;
   align-items: center;
@@ -616,6 +636,65 @@ th {
   border-right: 1px solid rgba(80,80,70,.14);
   border-bottom: 1px solid rgba(80,80,70,.14);
   padding: 7px;
+}
+
+.student-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(34, 38, 34, .45);
+}
+
+.student-modal[hidden] {
+  display: none;
+}
+
+.student-modal-card {
+  position: relative;
+  width: min(460px, 100%);
+  border: 1px solid rgba(85, 80, 67, .18);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, .22);
+  padding: 22px;
+}
+
+.modal-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 50%;
+  background: #edf4ef;
+  color: var(--primary-dark);
+  cursor: pointer;
+  font-size: 1.4rem;
+  font-weight: 900;
+}
+
+.modal-mood-info {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 18px;
+}
+
+.modal-chip {
+  display: inline-flex;
+  width: fit-content;
+  border-radius: 999px;
+  background: #f1ead7;
+  padding: 7px 10px;
+  font-weight: 900;
+}
+
+.modal-supports {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
 }
 
 .vocab-cell b {
