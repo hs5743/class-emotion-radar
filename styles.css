@@ -66,6 +66,12 @@ h1 {
   font-weight: 900;
 }
 
+.today-display {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-weight: 800;
+}
+
 h2 {
   margin-bottom: 0;
   font-size: 1.35rem;
@@ -100,6 +106,10 @@ h3 {
 .tab.is-active {
   color: #fff;
   background: var(--primary);
+}
+
+.admin-tab {
+  padding-inline: 12px;
 }
 
 .view {
@@ -454,6 +464,68 @@ textarea {
   display: grid;
   grid-template-columns: minmax(420px, 1fr) 360px;
   gap: 18px;
+}
+
+.history-panel {
+  margin-top: 18px;
+}
+
+.history-chart {
+  display: grid;
+  gap: 12px;
+}
+
+.history-row {
+  display: grid;
+  grid-template-columns: 86px minmax(160px, 1fr) 72px;
+  align-items: center;
+  gap: 12px;
+}
+
+.history-date {
+  color: var(--muted);
+  font-weight: 900;
+}
+
+.history-bar {
+  display: flex;
+  min-height: 28px;
+  overflow: hidden;
+  border: 1px solid rgba(63, 59, 48, .16);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.history-segment {
+  min-width: 4px;
+}
+
+.history-segment.yellow { background: var(--yellow); }
+.history-segment.green { background: var(--green); }
+.history-segment.blue { background: var(--blue); }
+.history-segment.red { background: var(--red); }
+
+.history-total {
+  color: var(--muted);
+  font-size: .88rem;
+  font-weight: 800;
+  text-align: right;
+}
+
+.history-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  color: var(--muted);
+  font-size: .88rem;
+  font-weight: 800;
+}
+
+.teacher-gate {
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  background: #fffaf0;
+  padding: 14px;
 }
 
 .public-meter-panel {

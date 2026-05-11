@@ -98,7 +98,8 @@ const state = {
   selected: null,
   selectedWords: [],
   publicEntries: [],
-  teacherRows: []
+  teacherRows: [],
+  history: []
 };
 
 if (firebaseReady) {
@@ -118,11 +119,14 @@ document.addEventListener("DOMContentLoaded", () => {
   renderVocabGrid();
   setDefaultInputs();
   loadDemoData();
+  renderTodayDisplay();
   renderSeatGrid();
   renderRecommendedWords();
   updateWall();
   loadCurrentSession();
   subscribeWall(false);
+  loadEmotionHistory();
+  setupDateWatcher();
   updateAuthUi();
   if (!firebaseReady) {
     toast("目前使用示範模式。填入 firebase-config.js 後即可連接資料庫。");
@@ -150,10 +154,48 @@ function setDefaultInputs() {
   $("#teacherClassName").value = "示範班級";
 }
 
+function renderTodayDisplay() {
+  const text = formatDisplayDate(new Date());
+  const dateBox = $("#todayDisplay");
+  if (dateBox) dateBox.textContent = `今天：${text}`;
+}
+
+function setupDateWatcher() {
+  setInterval(ensureCurrentDate, 60 * 1000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) ensureCurrentDate();
+  });
+  window.addEventListener("focus", ensureCurrentDate);
+}
+
+function ensureCurrentDate() {
+  const currentKey = todayKey();
+  renderTodayDisplay();
+  if (state.sessionId === currentKey) return;
+  state.sessionId = currentKey;
+  $("#teacherSessionId").value = currentKey;
+  state.selectedSeat = null;
+  state.selected = null;
+  state.selectedWords = [];
+  state.publicEntries = [];
+  state.teacherRows = [];
+  renderSelectedPoint();
+  renderRecommendedWords();
+  renderTeacherRows();
+  updateWall();
+  loadCurrentSession();
+  subscribeWall(false);
+  loadEmotionHistory();
+  toast("日期已變更，已切換到今天的打卡資料。");
+}
+
 function showView(viewId) {
   document.querySelectorAll(".tab").forEach(tab => tab.classList.toggle("is-active", tab.dataset.view === viewId));
   document.querySelectorAll(".view").forEach(view => view.classList.toggle("is-active", view.id === viewId));
-  if (viewId === "wallView") subscribeWall(false);
+  if (viewId === "wallView") {
+    subscribeWall(false);
+    loadEmotionHistory();
+  }
 }
 
 function handleMeterClick(event) {
@@ -379,6 +421,7 @@ function subscribeWall(forceToast) {
   state.unsubWall = onSnapshot(q, snap => {
     state.publicEntries = snap.docs.map(docSnap => normalizePublicEntry(docSnap.data()));
     updateWall();
+    loadEmotionHistory();
   }, error => {
     toast(error.message || "展示牆讀取失敗。");
   });
@@ -424,6 +467,85 @@ function renderTopWords(entries) {
   $("#topWords").innerHTML = list.length
     ? list.map(([word, count]) => `<li>${escapeHtml(word)}：${count} 人</li>`).join("")
     : "<li>尚無情緒詞資料</li>";
+}
+
+async function loadEmotionHistory() {
+  const dates = recentDateKeys(7);
+  if (!firebaseReady) {
+    state.history = dates.map(dateKey => {
+      const entries = dateKey === state.sessionId ? state.publicEntries : [];
+      return summarizeEntriesByQuadrant(dateKey, entries);
+    });
+    renderHistoryChart();
+    return;
+  }
+
+  try {
+    const rows = await Promise.all(dates.map(async dateKey => {
+      const snap = await getDocs(publicEntriesRef(state.classId, dateKey));
+      return summarizeEntriesByQuadrant(dateKey, snap.docs.map(docSnap => normalizePublicEntry(docSnap.data())));
+    }));
+    state.history = rows;
+    renderHistoryChart();
+  } catch (error) {
+    $("#historyChart").innerHTML = `<p class="hint">${escapeHtml(error.message || "情緒變化資料讀取失敗。")}</p>`;
+  }
+}
+
+function summarizeEntriesByQuadrant(dateKey, entries) {
+  const counts = { yellow: 0, green: 0, blue: 0, red: 0 };
+  entries.forEach(entry => {
+    if (counts[entry.quadrant] !== undefined) counts[entry.quadrant] += 1;
+  });
+  return {
+    dateKey,
+    counts,
+    total: entries.length
+  };
+}
+
+function renderHistoryChart() {
+  const box = $("#historyChart");
+  if (!box) return;
+  const rows = state.history || [];
+  box.innerHTML = "";
+
+  const legend = document.createElement("div");
+  legend.className = "history-legend";
+  legend.innerHTML = `
+    <span><i class="legend-dot yellow"></i>黃區</span>
+    <span><i class="legend-dot green"></i>綠區</span>
+    <span><i class="legend-dot blue"></i>藍區</span>
+    <span><i class="legend-dot red"></i>紅區</span>
+  `;
+  box.appendChild(legend);
+
+  rows.forEach(row => {
+    const line = document.createElement("div");
+    line.className = "history-row";
+
+    const date = document.createElement("div");
+    date.className = "history-date";
+    date.textContent = shortDateLabel(row.dateKey);
+
+    const bar = document.createElement("div");
+    bar.className = "history-bar";
+    ["yellow", "green", "blue", "red"].forEach(quadrant => {
+      const segment = document.createElement("span");
+      segment.className = `history-segment ${quadrant}`;
+      const count = row.counts[quadrant] || 0;
+      segment.style.width = row.total ? `${Math.max(4, (count / row.total) * 100)}%` : "0";
+      segment.title = `${quadrantMeta[quadrant].label}：${count} 人`;
+      bar.appendChild(segment);
+    });
+
+    const total = document.createElement("div");
+    total.className = "history-total";
+    total.textContent = `${row.total} 人`;
+
+    line.append(date, bar, total);
+    box.appendChild(line);
+  });
 }
 
 function renderSupportCards() {
@@ -486,9 +608,27 @@ async function teacherLogout() {
 
 function updateAuthUi() {
   const loggedIn = Boolean(state.user);
+  const allowed = isConfiguredTeacher();
   $("#teacherLoginBtn").hidden = loggedIn;
   $("#teacherLogoutBtn").hidden = !loggedIn;
-  $("#teacherEmail").textContent = loggedIn ? `已登入：${state.user.email}` : "尚未登入。";
+  $("#teacherEmail").textContent = loggedIn
+    ? (allowed ? `已登入：${state.user.email}` : `此帳號沒有管理權限：${state.user.email}`)
+    : "尚未登入。";
+  document.querySelectorAll(".teacher-private").forEach(el => {
+    el.hidden = !allowed;
+  });
+  const gate = $("#teacherGate");
+  if (gate) {
+    gate.hidden = allowed;
+    gate.querySelector(".hint").textContent = loggedIn
+      ? "此帳號不在教師名單中，因此不顯示管理資料。"
+      : "登入成功後會顯示班級設定、完整打卡資料與匯出工具。";
+  }
+}
+
+function isConfiguredTeacher() {
+  if (!state.user?.email) return false;
+  return adminEmails.length === 0 || adminEmails.includes(state.user.email);
 }
 
 async function saveTeacherSession(options = {}) {
@@ -782,13 +922,39 @@ function gradeLabel(gradeBand) {
 }
 
 function todayKey(date = new Date()) {
-  const taipei = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Taipei",
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function recentDateKeys(days) {
+  const today = new Date();
+  return Array.from({ length: days }, (_, index) => {
+    const offset = index - (days - 1);
+    return todayKey(addDays(today, offset));
+  });
+}
+
+function addDays(date, days) {
+  const copy = new Date(date);
+  copy.setDate(copy.getDate() + days);
+  return copy;
+}
+
+function formatDisplayDate(date) {
+  return new Intl.DateTimeFormat("zh-TW", {
     year: "numeric",
-    month: "2-digit",
-    day: "2-digit"
+    month: "long",
+    day: "numeric",
+    weekday: "long"
   }).format(date);
-  return taipei;
+}
+
+function shortDateLabel(dateKey) {
+  const parts = String(dateKey).split("-");
+  if (parts.length !== 3) return dateKey;
+  return `${Number(parts[1])}/${Number(parts[2])}`;
 }
 
 function cleanId(value) {

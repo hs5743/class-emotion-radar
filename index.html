@@ -16,11 +16,12 @@
     <div>
       <p class="eyebrow">MOOD METER</p>
       <h1>班級情緒雷達</h1>
+      <p id="todayDisplay" class="today-display">讀取今天日期...</p>
     </div>
     <nav class="tabs" aria-label="主要頁籤">
       <button class="tab is-active" data-view="studentView">學生打卡</button>
       <button class="tab" data-view="wallView">即時展示牆</button>
-      <button class="tab" data-view="teacherView">教師端</button>
+      <button class="tab admin-tab" data-view="teacherView" title="教師管理">管理</button>
     </nav>
   </header>
 
@@ -86,6 +87,15 @@
             </label>
           </div>
           <button id="submitBtn" class="primary-btn">送出情緒打卡</button>
+        </section>
+
+        <section class="panel history-panel">
+          <div class="panel-head">
+            <p class="eyebrow">FLOW</p>
+            <h2>班級情緒變化</h2>
+            <p class="hint">情緒會流動，今天的狀態不是永遠的狀態。</p>
+          </div>
+          <div id="historyChart" class="history-chart" aria-live="polite"></div>
         </section>
       </div>
     </section>
@@ -154,6 +164,10 @@
           <input id="teacherClassId" type="hidden" value="main">
           <input id="teacherSessionId" type="hidden" value="">
           <p class="hint">此版本以單一班級每日打卡為主，學生不需要輸入班級代碼或活動代碼。</p>
+          <div id="teacherGate" class="teacher-gate">
+            <p class="hint">登入成功後會顯示班級設定、完整打卡資料與匯出工具。</p>
+          </div>
+          <div id="teacherManagement" class="teacher-private" hidden>
           <div class="field-grid">
             <label>
               班級名稱
@@ -186,9 +200,10 @@
             <button id="exportCsvBtn" class="ghost-btn">匯出 CSV</button>
           </div>
           <p class="hint">教師清單儲存在私有 class 文件；學生展示牆不會讀取教師 Email。</p>
+          </div>
         </section>
 
-        <section class="panel teacher-data-panel">
+        <section class="panel teacher-data-panel teacher-private" hidden>
           <div class="panel-head">
             <p class="eyebrow">PRIVATE</p>
             <h2>完整打卡資料</h2>
@@ -211,7 +226,7 @@
           </div>
         </section>
 
-        <section class="panel vocab-map-panel">
+        <section class="panel vocab-map-panel teacher-private" hidden>
           <div class="panel-head">
             <p class="eyebrow">VOCABULARY</p>
             <h2>完整情緒詞彙地圖</h2>
