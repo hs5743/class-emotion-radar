@@ -73,15 +73,17 @@ h1 {
 }
 
 .version-label {
-  display: inline-flex;
-  width: fit-content;
-  margin: 8px 0 0;
+  position: fixed;
+  right: 10px;
+  bottom: 8px;
+  z-index: 45;
   border-radius: 999px;
-  background: #edf4ef;
-  color: var(--primary-dark);
-  padding: 5px 9px;
-  font-size: .78rem;
+  background: rgba(255, 253, 247, .74);
+  color: rgba(69, 72, 64, .58);
+  padding: 3px 7px;
+  font-size: .7rem;
   font-weight: 900;
+  pointer-events: none;
 }
 
 .class-subtitle {
@@ -136,6 +138,10 @@ h3 {
 
 .view.is-active {
   display: block;
+}
+
+.is-hidden {
+  display: none !important;
 }
 
 .workspace {

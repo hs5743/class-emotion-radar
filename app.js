@@ -1132,8 +1132,20 @@ function updateStudentInputMode() {
   state.session.gradeBand = $("#teacherGradeBand")?.value || state.session.gradeBand || "middle";
   state.session.lowerDisplayMode = $("#teacherLowerDisplayMode")?.value || state.session.lowerDisplayMode || "weather";
   const weatherMode = isWeatherMode();
-  $("#weatherCardGrid").hidden = !weatherMode;
-  $(".meter-wrap").hidden = weatherMode;
+  const previousMode = updateStudentInputMode.currentMode;
+  const nextMode = weatherMode ? "weather" : "meter";
+  if (previousMode && previousMode !== nextMode) {
+    state.selected = null;
+    state.selectedWeatherId = null;
+    state.selectedWords = [];
+  }
+  updateStudentInputMode.currentMode = nextMode;
+  const weatherGrid = $("#weatherCardGrid");
+  const meterWrap = $(".meter-wrap");
+  weatherGrid.hidden = false;
+  meterWrap.hidden = false;
+  weatherGrid.classList.toggle("is-hidden", !weatherMode);
+  meterWrap.classList.toggle("is-hidden", weatherMode);
   $("#moodStepTitle").textContent = weatherMode ? "今天我的心情天氣比較像？" : "我現在比較像哪裡？";
   $("#moodStepHint").textContent = weatherMode
     ? "先選一張最像自己的心情天氣卡，系統會幫你放到情緒區。"
