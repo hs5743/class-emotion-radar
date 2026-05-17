@@ -72,6 +72,18 @@ h1 {
   font-weight: 800;
 }
 
+.version-label {
+  display: inline-flex;
+  width: fit-content;
+  margin: 8px 0 0;
+  border-radius: 999px;
+  background: #edf4ef;
+  color: var(--primary-dark);
+  padding: 5px 9px;
+  font-size: .78rem;
+  font-weight: 900;
+}
+
 .class-subtitle {
   margin: 6px 0 0;
   color: var(--primary-dark);
@@ -251,6 +263,7 @@ textarea {
 .legend-dot.green { background: var(--green); }
 .legend-dot.blue { background: var(--blue); }
 .legend-dot.red { background: var(--red); }
+.legend-dot.unknown { background: #d8d5cc; }
 
 .seat-grid {
   display: grid;
@@ -287,6 +300,7 @@ textarea {
 .seat-btn.green { background: #cce7c1; }
 .seat-btn.blue { background: #bee3ea; }
 .seat-btn.red { background: #ffc0bf; }
+.seat-btn.unknown { background: #dedbd2; }
 
 .hint {
   color: var(--muted);
@@ -297,6 +311,141 @@ textarea {
 .meter-wrap {
   position: relative;
   padding: 32px;
+}
+
+.weather-card-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(92px, 1fr));
+  gap: 10px;
+}
+
+.weather-card {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  min-height: 136px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  cursor: pointer;
+  padding: 14px 10px 12px;
+  text-align: center;
+  transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease;
+}
+
+.weather-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 22px rgba(72, 61, 42, .14);
+}
+
+.weather-card.is-selected {
+  border-color: var(--primary-dark);
+  box-shadow: 0 0 0 3px rgba(63, 111, 103, .22);
+}
+
+.weather-card b {
+  font-size: 1.06rem;
+  font-weight: 900;
+}
+
+.weather-card small {
+  color: var(--muted);
+  font-weight: 900;
+}
+
+.weather-visual {
+  position: relative;
+  display: block;
+  width: 58px;
+  height: 46px;
+}
+
+.weather-card.sun .weather-visual {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, #ffd961 0 48%, transparent 49%),
+    conic-gradient(from 0deg, #f0a72f 0 8%, transparent 8% 17%, #f0a72f 17% 25%, transparent 25% 34%, #f0a72f 34% 42%, transparent 42% 51%, #f0a72f 51% 59%, transparent 59% 68%, #f0a72f 68% 76%, transparent 76% 85%, #f0a72f 85% 93%, transparent 93%);
+}
+
+.weather-card.rainbow .weather-visual {
+  width: 60px;
+  height: 34px;
+  border-radius: 60px 60px 0 0;
+  background:
+    radial-gradient(ellipse at 50% 100%, #fff 0 35%, transparent 36%),
+    linear-gradient(90deg, #ef8f8f, #f4d56e, #8fcf8a, #8cc7dc, #bca1df);
+}
+
+.weather-card.breeze .weather-visual::before,
+.weather-card.breeze .weather-visual::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  width: 48px;
+  height: 14px;
+  border-top: 5px solid #8fc7bd;
+  border-radius: 999px;
+}
+
+.weather-card.breeze .weather-visual::before {
+  top: 10px;
+}
+
+.weather-card.breeze .weather-visual::after {
+  top: 26px;
+  left: 14px;
+  width: 36px;
+}
+
+.weather-card.rain .weather-visual,
+.weather-card.cloud .weather-visual,
+.weather-card.thunder .weather-visual,
+.weather-card.question .weather-visual {
+  border-radius: 28px;
+  background:
+    radial-gradient(circle at 25% 62%, #b8c7cc 0 18%, transparent 19%),
+    radial-gradient(circle at 47% 43%, #b8c7cc 0 25%, transparent 26%),
+    radial-gradient(circle at 72% 62%, #b8c7cc 0 20%, transparent 21%);
+}
+
+.weather-card.rain .weather-visual::after {
+  content: "";
+  position: absolute;
+  left: 14px;
+  top: 34px;
+  width: 34px;
+  height: 18px;
+  background:
+    linear-gradient(115deg, transparent 0 40%, #5e9bb1 41% 55%, transparent 56%) 0 0 / 12px 18px;
+}
+
+.weather-card.cloud .weather-visual {
+  filter: saturate(.7);
+}
+
+.weather-card.thunder .weather-visual::after {
+  content: "";
+  position: absolute;
+  left: 25px;
+  top: 28px;
+  width: 18px;
+  height: 28px;
+  clip-path: polygon(44% 0, 100% 0, 64% 42%, 100% 42%, 22% 100%, 48% 52%, 0 52%);
+  background: #e4aa25;
+}
+
+.weather-card.question .weather-visual::after {
+  content: "?";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #575650;
+  font-size: 1.8rem;
+  font-weight: 900;
 }
 
 .mood-meter,

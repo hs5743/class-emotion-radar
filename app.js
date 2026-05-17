@@ -40,8 +40,75 @@ const quadrantMeta = {
   yellow: { label: "黃區 舒適 × 高能量", color: "#b98300" },
   green: { label: "綠區 舒適 × 低能量", color: "#487d42" },
   blue: { label: "藍區 不舒服 × 低能量", color: "#397889" },
-  red: { label: "紅區 不舒服 × 高能量", color: "#af4946" }
+  red: { label: "紅區 不舒服 × 高能量", color: "#af4946" },
+  unknown: { label: "問號雲 還說不出來", color: "#77756d" }
 };
+
+const weatherCards = [
+  {
+    id: "sun",
+    title: "太陽",
+    caption: "開心有精神",
+    quadrant: "yellow",
+    x: 82,
+    y: 82,
+    words: ["開心", "有精神", "興奮", "想玩", "期待"]
+  },
+  {
+    id: "rainbow",
+    title: "彩虹",
+    caption: "期待亮亮的",
+    quadrant: "yellow",
+    x: 68,
+    y: 78,
+    words: ["期待", "驚喜", "得意", "充滿希望", "很想試試看"]
+  },
+  {
+    id: "breeze",
+    title: "微風",
+    caption: "平靜舒服",
+    quadrant: "green",
+    x: 74,
+    y: 32,
+    words: ["平靜", "舒服", "安心", "放鬆", "還不錯"]
+  },
+  {
+    id: "rain",
+    title: "小雨",
+    caption: "難過累累的",
+    quadrant: "blue",
+    x: 28,
+    y: 26,
+    words: ["難過", "累累的", "失望", "想休息", "想安靜"]
+  },
+  {
+    id: "cloud",
+    title: "烏雲",
+    caption: "悶悶不想說",
+    quadrant: "blue",
+    x: 25,
+    y: 38,
+    words: ["悶悶的", "孤單", "不想說", "沒力", "被忽略"]
+  },
+  {
+    id: "thunder",
+    title: "打雷",
+    caption: "生氣緊張",
+    quadrant: "red",
+    x: 24,
+    y: 82,
+    words: ["生氣", "緊張", "害怕", "煩", "快忍不住"]
+  },
+  {
+    id: "question",
+    title: "問號雲",
+    caption: "我還說不出來",
+    quadrant: "unknown",
+    x: 50,
+    y: 50,
+    words: ["不知道", "說不出來", "怪怪的", "想一下", "需要老師陪我想"]
+  }
+];
 
 const simpleWords = {
   yellow: {
@@ -91,11 +158,13 @@ const state = {
     className: "示範班級",
     classSize: 30,
     vocabMode: "simple",
-    gradeBand: "middle",
+    gradeBand: "lower",
+    lowerDisplayMode: "weather",
     open: true
   },
   selectedSeat: null,
   selected: null,
+  selectedWeatherId: null,
   selectedWords: [],
   publicEntries: [],
   teacherRows: [],
@@ -118,6 +187,7 @@ if (firebaseReady) {
 
 document.addEventListener("DOMContentLoaded", () => {
   bindUi();
+  renderWeatherCards();
   renderSupportCards();
   renderVocabGrid();
   setDefaultInputs();
@@ -142,6 +212,8 @@ function bindUi() {
     tab.addEventListener("click", () => showView(tab.dataset.view));
   });
   $("#moodMeter").addEventListener("click", handleMeterClick);
+  $("#teacherGradeBand").addEventListener("change", updateStudentInputMode);
+  $("#teacherLowerDisplayMode").addEventListener("change", updateStudentInputMode);
   $("#submitBtn").addEventListener("click", submitCheckin);
   $("#refreshWallBtn").addEventListener("click", () => subscribeWall(true));
   $("#teacherLoginBtn").addEventListener("click", teacherLogin);
@@ -187,6 +259,7 @@ function ensureCurrentDate() {
   $("#teacherSessionId").value = currentKey;
   state.selectedSeat = null;
   state.selected = null;
+  state.selectedWeatherId = null;
   state.selectedWords = [];
   state.publicEntries = [];
   state.teacherRows = [];
@@ -216,9 +289,51 @@ function handleMeterClick(event) {
   const y = 100 - yTop;
   const quadrant = getQuadrant(x, y);
   state.selected = { x: Math.round(x), y: Math.round(y), quadrant };
+  state.selectedWeatherId = null;
   state.selectedWords = [];
   renderSelectedPoint();
   renderRecommendedWords();
+}
+
+function renderWeatherCards() {
+  const box = $("#weatherCardGrid");
+  if (!box) return;
+  box.innerHTML = "";
+  weatherCards.forEach(card => {
+    const btn = document.createElement("button");
+    btn.className = `weather-card ${card.id}`;
+    btn.type = "button";
+    btn.dataset.weatherId = card.id;
+    btn.innerHTML = `
+      <span class="weather-visual" aria-hidden="true"></span>
+      <b>${escapeHtml(card.title)}</b>
+      <small>${escapeHtml(card.caption)}</small>
+    `;
+    btn.addEventListener("click", () => selectWeatherCard(card.id));
+    box.appendChild(btn);
+  });
+}
+
+function selectWeatherCard(cardId) {
+  const card = getWeatherCard(cardId);
+  if (!card) return;
+  state.selected = {
+    x: card.x,
+    y: card.y,
+    quadrant: card.quadrant,
+    weatherId: card.id
+  };
+  state.selectedWeatherId = card.id;
+  state.selectedWords = [];
+  renderSelectedPoint();
+  renderRecommendedWords();
+  renderWeatherSelection();
+}
+
+function renderWeatherSelection() {
+  document.querySelectorAll(".weather-card").forEach(btn => {
+    btn.classList.toggle("is-selected", btn.dataset.weatherId === state.selectedWeatherId);
+  });
 }
 
 function renderSelectedPoint() {
@@ -226,7 +341,10 @@ function renderSelectedPoint() {
   if (!state.selected) {
     dot.hidden = true;
     $("#quadrantLabel").textContent = "尚未選擇";
-    $("#coordLabel").textContent = "請在儀表板上點一個位置";
+    $("#coordLabel").textContent = isWeatherMode()
+      ? "請先選一張心情天氣卡"
+      : "請在儀表板上點一個位置";
+    renderWeatherSelection();
     return;
   }
   dot.hidden = false;
@@ -234,13 +352,16 @@ function renderSelectedPoint() {
   dot.style.top = `${100 - state.selected.y}%`;
   $("#quadrantLabel").textContent = quadrantMeta[state.selected.quadrant].label;
   $("#coordLabel").textContent = describeSelection(state.selected);
+  renderWeatherSelection();
 }
 
 function renderRecommendedWords() {
   const box = $("#wordChips");
   box.innerHTML = "";
   if (!state.selected) {
-    box.innerHTML = "<p class='hint'>先在情緒儀表板上點選位置，這裡會出現推薦詞彙。</p>";
+    box.innerHTML = isWeatherMode()
+      ? "<p class='hint'>先選一張心情天氣卡，這裡會出現簡單心情詞。</p>"
+      : "<p class='hint'>先在情緒儀表板上點選位置，這裡會出現推薦詞彙。</p>";
     return;
   }
 
@@ -302,13 +423,16 @@ function selectSeat(seatNo) {
     state.selected = {
       x: Number(existing.x),
       y: Number(existing.y),
-      quadrant: existing.quadrant || getQuadrant(Number(existing.x), Number(existing.y))
+      quadrant: existing.quadrant || getQuadrant(Number(existing.x), Number(existing.y)),
+      weatherId: existing.weatherId || null
     };
+    state.selectedWeatherId = existing.weatherId || null;
     state.selectedWords = [...(existing.emotionWords || [])].slice(0, 3);
     $("#supportFromSeat").value = seatNo;
     toast(`${seatNo}號已打卡，可重新調整情緒。`);
   } else {
     state.selected = null;
+    state.selectedWeatherId = null;
     state.selectedWords = [];
     $("#messageInput").value = "";
     $("#needInput").value = "";
@@ -339,6 +463,9 @@ function toggleWord(word) {
 }
 
 function getRecommendedWords(selected) {
+  if (selected.weatherId) {
+    return getWeatherCard(selected.weatherId)?.words || [];
+  }
   const mode = state.session.vocabMode || "simple";
   const gradeBand = state.session.gradeBand || "middle";
   if (mode === "simple") {
@@ -362,7 +489,7 @@ function getRecommendedWords(selected) {
 
 async function submitCheckin() {
   const seatNo = Number(state.selectedSeat);
-  if (!state.selected) return toast("請先在情緒儀表板上點選位置。");
+  if (!state.selected) return toast(isWeatherMode() ? "請先選一張心情天氣卡。" : "請先在情緒儀表板上點選位置。");
   if (!Number.isInteger(seatNo) || seatNo < 1 || seatNo > 99) return toast("請先點選自己的座號。");
   if (state.selectedWords.length < 1) return toast("請至少選 1 個情緒詞。");
 
@@ -371,6 +498,7 @@ async function submitCheckin() {
     x: state.selected.x,
     y: state.selected.y,
     quadrant: state.selected.quadrant,
+    weatherId: state.selected.weatherId || "",
     emotionWords: state.selectedWords,
     supportCount: 0,
     updatedAt: new Date().toISOString()
@@ -400,6 +528,7 @@ async function submitCheckin() {
     x: entry.x,
     y: entry.y,
     quadrant: entry.quadrant,
+    weatherId: entry.weatherId,
     emotionWords: entry.emotionWords,
     supportCount: Number(currentPublicSnap.data()?.supportCount) || 0,
     supportCards: Array.isArray(currentPublicSnap.data()?.supportCards) ? currentPublicSnap.data().supportCards.slice(0, 3) : [],
@@ -448,7 +577,9 @@ function updateWall() {
   const entries = [...state.publicEntries].sort((a, b) => a.seatNo - b.seatNo);
   $("#wallTitle").textContent = `${state.session.className || state.classId} 情緒天氣`;
   const counts = { yellow: 0, green: 0, blue: 0, red: 0 };
-  entries.forEach(entry => { counts[entry.quadrant] = (counts[entry.quadrant] || 0) + 1; });
+  entries.forEach(entry => {
+    if (counts[entry.quadrant] !== undefined) counts[entry.quadrant] += 1;
+  });
   $("#yellowCount").textContent = counts.yellow;
   $("#greenCount").textContent = counts.green;
   $("#blueCount").textContent = counts.blue;
@@ -469,7 +600,7 @@ function renderPublicMeter(entries) {
     dot.style.left = `${entry.x}%`;
     dot.style.top = `${100 - entry.y}%`;
     dot.style.background = quadrantMeta[entry.quadrant]?.color || "#333";
-    dot.textContent = entry.seatNo;
+    dot.textContent = entry.quadrant === "unknown" ? `${entry.seatNo}?` : entry.seatNo;
     dot.title = `${entry.seatNo}號：${entry.emotionWords.join("、")}`;
     dot.addEventListener("click", () => openStudentModal(entry));
     meter.appendChild(dot);
@@ -480,6 +611,7 @@ function openStudentModal(entry) {
   $("#modalSeatTitle").textContent = `${entry.seatNo} 號`;
   $("#modalMoodInfo").innerHTML = `
     <span class="modal-chip">${escapeHtml(quadrantMeta[entry.quadrant]?.label || entry.quadrant)}</span>
+    ${entry.weatherId ? `<span class="modal-chip">${escapeHtml(getWeatherCard(entry.weatherId)?.title || entry.weatherId)}</span>` : ""}
     <p>${escapeHtml((entry.emotionWords || []).join("、") || "尚未選擇情緒詞")}</p>
   `;
   const supportIds = Array.isArray(entry.supportCards) ? entry.supportCards : [];
@@ -532,10 +664,12 @@ function summarizeEntriesByQuadrant(dateKey, entries) {
   entries.forEach(entry => {
     if (counts[entry.quadrant] !== undefined) counts[entry.quadrant] += 1;
   });
+  const quadrantTotal = Object.values(counts).reduce((sum, value) => sum + value, 0);
   return {
     dateKey,
     counts,
-    total: entries.length
+    total: entries.length,
+    quadrantTotal
   };
 }
 
@@ -569,7 +703,7 @@ function renderHistoryChart() {
       const segment = document.createElement("span");
       segment.className = `history-segment ${quadrant}`;
       const count = row.counts[quadrant] || 0;
-      segment.style.width = row.total ? `${Math.max(4, (count / row.total) * 100)}%` : "0";
+      segment.style.width = row.quadrantTotal ? `${Math.max(4, (count / row.quadrantTotal) * 100)}%` : "0";
       segment.title = `${quadrantMeta[quadrant].label}：${count} 人`;
       bar.appendChild(segment);
     });
@@ -687,6 +821,7 @@ async function saveTeacherSession(options = {}) {
     classSize: clamp(Number($("#teacherClassSize").value) || 30, 1, 99),
     vocabMode: $("#teacherVocabMode").value,
     gradeBand: $("#teacherGradeBand").value,
+    lowerDisplayMode: $("#teacherLowerDisplayMode").value,
     open: true
   };
 
@@ -756,6 +891,7 @@ async function clearTodayData() {
     state.publicEntries = [];
     state.teacherRows = [];
     state.selected = null;
+    state.selectedWeatherId = null;
     state.selectedWords = [];
     state.selectedSeat = null;
     saveLocalDemo();
@@ -779,6 +915,7 @@ async function clearTodayData() {
   state.publicEntries = [];
   state.teacherRows = [];
   state.selected = null;
+  state.selectedWeatherId = null;
   state.selectedWords = [];
   state.selectedSeat = null;
   updateWall();
@@ -804,23 +941,26 @@ function renderTeacherRows() {
     <tr>
       <td>${row.seatNo}</td>
       <td>${escapeHtml(quadrantMeta[row.quadrant]?.label || row.quadrant)}</td>
+      <td>${escapeHtml(getWeatherCard(row.weatherId)?.title || "")}</td>
       <td>${escapeHtml((row.emotionWords || []).join("、"))}</td>
       <td>${escapeHtml(row.studentMessage || "")}</td>
       <td>${escapeHtml(row.needText || "")}</td>
       <td>${escapeHtml(formatTime(row.updatedAt))}</td>
     </tr>
-  `).join("") : "<tr><td colspan='6'>今天尚無完整打卡資料</td></tr>";
+  `).join("") : "<tr><td colspan='7'>今天尚無完整打卡資料</td></tr>";
   renderRiskSummary(rows);
 }
 
 function renderRiskSummary(rows) {
   const riskRows = rows.filter(row => ["red", "blue"].includes(row.quadrant));
+  const unknownRows = rows.filter(row => row.quadrant === "unknown");
   const sensitiveWords = ["被忽略", "受傷", "快失控", "絕望", "無望", "被威脅", "孤單", "委屈"];
   const wordRows = rows.filter(row => (row.emotionWords || []).some(word => sensitiveWords.includes(word)));
   const box = $("#riskSummary");
   box.innerHTML = "";
   [
     `紅/藍區學生：${riskRows.length} 位`,
+    `問號雲學生：${unknownRows.length} 位`,
     `含關懷詞彙：${wordRows.length} 位`,
     `今日打卡總數：${rows.length} 筆`
   ].forEach(text => {
@@ -834,7 +974,7 @@ function renderRiskSummary(rows) {
 function exportCsv() {
   const rows = state.teacherRows;
   if (!rows.length) return toast("目前沒有可匯出的教師資料。");
-  const headers = ["seatNo", "quadrant", "emotionWords", "studentMessage", "needText", "x", "y", "updatedAt"];
+  const headers = ["seatNo", "quadrant", "weatherId", "emotionWords", "studentMessage", "needText", "x", "y", "updatedAt"];
   const csv = [
     headers.join(","),
     ...rows.map(row => headers.map(key => csvCell(Array.isArray(row[key]) ? row[key].join("、") : row[key] ?? "")).join(","))
@@ -870,8 +1010,10 @@ function updateSessionUi() {
   $("#teacherClassSize").value = state.session.classSize || 30;
   $("#teacherVocabMode").value = state.session.vocabMode || "simple";
   $("#teacherGradeBand").value = state.session.gradeBand || "middle";
+  $("#teacherLowerDisplayMode").value = state.session.lowerDisplayMode || "weather";
   const subtitle = $("#classSubtitle");
   if (subtitle) subtitle.textContent = `${state.session.className || "今日"}｜今日情緒天氣`;
+  updateStudentInputMode();
   renderSeatGrid();
   renderRecommendedWords();
 }
@@ -884,10 +1026,10 @@ function loadDemoData() {
     state.teacherRows = saved.teacherRows || [];
   } else {
     state.publicEntries = [
-      { seatNo: 3, x: 72, y: 76, quadrant: "yellow", emotionWords: ["期待", "有活力"], supportCount: 1, updatedAt: new Date().toISOString() },
-      { seatNo: 8, x: 63, y: 34, quadrant: "green", emotionWords: ["安心"], supportCount: 2, updatedAt: new Date().toISOString() },
-      { seatNo: 12, x: 28, y: 42, quadrant: "blue", emotionWords: ["疲憊", "失落"], supportCount: 0, updatedAt: new Date().toISOString() },
-      { seatNo: 19, x: 33, y: 82, quadrant: "red", emotionWords: ["緊張", "壓力大"], supportCount: 1, updatedAt: new Date().toISOString() }
+      { seatNo: 3, x: 82, y: 82, quadrant: "yellow", weatherId: "sun", emotionWords: ["開心", "有精神"], supportCount: 1, updatedAt: new Date().toISOString() },
+      { seatNo: 8, x: 74, y: 32, quadrant: "green", weatherId: "breeze", emotionWords: ["安心"], supportCount: 2, updatedAt: new Date().toISOString() },
+      { seatNo: 12, x: 28, y: 26, quadrant: "blue", weatherId: "rain", emotionWords: ["累累的", "想休息"], supportCount: 0, updatedAt: new Date().toISOString() },
+      { seatNo: 19, x: 24, y: 82, quadrant: "red", weatherId: "thunder", emotionWords: ["緊張"], supportCount: 1, updatedAt: new Date().toISOString() }
     ];
     state.publicEntries = state.publicEntries.map(entry => ({
       supportCards: entry.supportCount ? ["cheer"] : [],
@@ -948,6 +1090,7 @@ function normalizeSession(data) {
     classSize: clamp(Number(data.classSize) || 30, 1, 99),
     vocabMode: data.vocabMode === "full" ? "full" : "simple",
     gradeBand: ["lower", "middle", "upper"].includes(data.gradeBand) ? data.gradeBand : "middle",
+    lowerDisplayMode: data.lowerDisplayMode === "meter" ? "meter" : "weather",
     open: data.open !== false
   };
 }
@@ -958,6 +1101,7 @@ function normalizePublicEntry(data) {
     x: clamp(Number(data.x) || 50, 0, 100),
     y: clamp(Number(data.y) || 50, 0, 100),
     quadrant: data.quadrant || getQuadrant(Number(data.x) || 50, Number(data.y) || 50),
+    weatherId: sanitize(data.weatherId, 20),
     emotionWords: Array.isArray(data.emotionWords) ? data.emotionWords.map(word => sanitize(word, 12)).slice(0, 3) : [],
     supportCount: Number(data.supportCount) || 0,
     supportCards: Array.isArray(data.supportCards) ? data.supportCards.map(id => sanitize(id, 20)).slice(0, 3) : [],
@@ -980,6 +1124,32 @@ function getQuadrant(x, y) {
   return "red";
 }
 
+function isWeatherMode() {
+  return state.session.gradeBand === "lower" && state.session.lowerDisplayMode !== "meter";
+}
+
+function updateStudentInputMode() {
+  state.session.gradeBand = $("#teacherGradeBand")?.value || state.session.gradeBand || "middle";
+  state.session.lowerDisplayMode = $("#teacherLowerDisplayMode")?.value || state.session.lowerDisplayMode || "weather";
+  const weatherMode = isWeatherMode();
+  $("#weatherCardGrid").hidden = !weatherMode;
+  $(".meter-wrap").hidden = weatherMode;
+  $("#moodStepTitle").textContent = weatherMode ? "今天我的心情天氣比較像？" : "我現在比較像哪裡？";
+  $("#moodStepHint").textContent = weatherMode
+    ? "先選一張最像自己的心情天氣卡，系統會幫你放到情緒區。"
+    : "請在情緒儀表板上點一個位置，看看現在比較舒服或不舒服、比較有力或想休息。";
+  $("#wordHint").textContent = weatherMode
+    ? "可選 1 到 3 個。先選天氣卡，這裡會出現簡單心情詞。"
+    : "可選 1 到 3 個。系統會依你點的位置推薦附近詞彙。";
+  renderWeatherSelection();
+  renderSelectedPoint();
+  renderRecommendedWords();
+}
+
+function getWeatherCard(cardId) {
+  return weatherCards.find(card => card.id === cardId);
+}
+
 function getGridQuadrant(colIndex, rowIndex) {
   if (colIndex >= 5 && rowIndex <= 4) return "yellow";
   if (colIndex >= 5 && rowIndex >= 5) return "green";
@@ -988,6 +1158,11 @@ function getGridQuadrant(colIndex, rowIndex) {
 }
 
 function describeSelection(selected) {
+  if (selected.weatherId) {
+    const card = getWeatherCard(selected.weatherId);
+    return card ? `你選了：${card.title}。${card.caption}。` : "你選了一張心情天氣卡。";
+  }
+  if (selected.quadrant === "unknown") return "你現在還說不出來，這也可以。";
   const feeling = selected.x >= 50 ? "舒服" : "不太舒服";
   const energy = selected.y >= 50 ? "比較有力或激動" : "比較想安靜或休息";
   return `你現在比較像：${feeling}，而且${energy}。`;

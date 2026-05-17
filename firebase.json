@@ -14,6 +14,7 @@
     ],
     "ignore": [
       "firebase.json",
+      "v2-*-preview.png",
       "**/.*",
       "**/node_modules/**"
     ]

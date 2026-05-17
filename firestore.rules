@@ -31,7 +31,7 @@ service cloud.firestore {
     }
 
     function isValidQuadrant(value) {
-      return value in ['yellow', 'green', 'blue', 'red'];
+      return value in ['yellow', 'green', 'blue', 'red', 'unknown'];
     }
 
     function isShortText(value, maxLength) {
@@ -59,6 +59,7 @@ service cloud.firestore {
           'x',
           'y',
           'quadrant',
+          'weatherId',
           'emotionWords',
           'supportCount',
           'supportCards',
@@ -68,6 +69,10 @@ service cloud.firestore {
         && isValidCoordinate(request.resource.data.x)
         && isValidCoordinate(request.resource.data.y)
         && isValidQuadrant(request.resource.data.quadrant)
+        && (
+          !request.resource.data.keys().hasAny(['weatherId'])
+          || isShortText(request.resource.data.weatherId, 20)
+        )
         && isWordList(request.resource.data.emotionWords)
         && request.resource.data.supportCount is int
         && request.resource.data.supportCount >= 0
@@ -81,6 +86,7 @@ service cloud.firestore {
           'x',
           'y',
           'quadrant',
+          'weatherId',
           'emotionWords',
           'supportCount',
           'studentMessage',
@@ -92,6 +98,10 @@ service cloud.firestore {
         && isValidCoordinate(request.resource.data.x)
         && isValidCoordinate(request.resource.data.y)
         && isValidQuadrant(request.resource.data.quadrant)
+        && (
+          !request.resource.data.keys().hasAny(['weatherId'])
+          || isShortText(request.resource.data.weatherId, 20)
+        )
         && isWordList(request.resource.data.emotionWords)
         && request.resource.data.supportCount is int
         && request.resource.data.supportCount >= 0
@@ -166,6 +176,7 @@ service cloud.firestore {
             'classSize',
             'vocabMode',
             'gradeBand',
+            'lowerDisplayMode',
             'open',
             'updatedAt'
           ])
@@ -175,6 +186,7 @@ service cloud.firestore {
           && request.resource.data.classSize <= 99
           && request.resource.data.vocabMode in ['simple', 'full']
           && request.resource.data.gradeBand in ['lower', 'middle', 'upper']
+          && request.resource.data.lowerDisplayMode in ['weather', 'meter']
           && request.resource.data.open is bool;
 
         match /checkins/{seatDoc} {

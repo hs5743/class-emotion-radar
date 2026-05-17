@@ -16,6 +16,7 @@
     <div>
       <p class="eyebrow">MOOD METER</p>
       <h1>班級情緒雷達</h1>
+      <p class="version-label">V2 低年級天氣卡模式</p>
       <p id="classSubtitle" class="class-subtitle">今日情緒天氣</p>
       <p id="todayDisplay" class="today-display">讀取今天日期...</p>
     </div>
@@ -40,6 +41,7 @@
             <span><i class="legend-dot green"></i>綠區</span>
             <span><i class="legend-dot blue"></i>藍區</span>
             <span><i class="legend-dot red"></i>紅區</span>
+            <span><i class="legend-dot unknown"></i>問號雲</span>
           </div>
           <div id="seatGrid" class="seat-grid" aria-label="座號選擇"></div>
           <p id="seatHint" class="hint">請先點選自己的座號。已打卡座號會以情緒區顏色標示。</p>
@@ -48,8 +50,10 @@
         <section class="panel meter-panel">
           <div class="panel-head">
             <p class="eyebrow">STEP 2</p>
-            <h2>我現在比較像哪裡？</h2>
+            <h2 id="moodStepTitle">我現在比較像哪裡？</h2>
+            <p id="moodStepHint" class="hint">低年級可以用天氣卡選心情；中高年級可用情緒儀表找位置。</p>
           </div>
+          <div id="weatherCardGrid" class="weather-card-grid" aria-label="心情天氣卡"></div>
           <div class="meter-wrap">
             <div class="axis-label top">很有力 / 很激動</div>
             <div class="axis-label bottom">想安靜 / 想休息</div>
@@ -75,7 +79,7 @@
             <h2>選幾個接近的心情詞</h2>
           </div>
           <div id="wordChips" class="word-chips" aria-live="polite"></div>
-          <p class="hint">可選 1 到 3 個。系統會依你點的位置推薦附近詞彙。</p>
+          <p id="wordHint" class="hint">可選 1 到 3 個。系統會依你選的天氣或位置推薦詞彙。</p>
 
           <details class="teacher-note-box">
             <summary>想讓老師知道</summary>
@@ -191,13 +195,20 @@
             <label>
               年級層級
               <select id="teacherGradeBand">
-                <option value="lower">低年級</option>
-                <option value="middle" selected>中年級</option>
+                <option value="lower" selected>低年級</option>
+                <option value="middle">中年級</option>
                 <option value="upper">高年級</option>
               </select>
             </label>
+            <label>
+              低年級顯示方式
+              <select id="teacherLowerDisplayMode">
+                <option value="weather">天氣卡模式</option>
+                <option value="meter">情緒儀表模式</option>
+              </select>
+            </label>
           </div>
-          <p class="hint">低年級使用生活短詞；中年級增加原因與需求詞；高年級加入更細緻的情緒詞。完整 10x10 模式仍會依年級調整學生推薦詞難度。</p>
+          <p class="hint">低年級預設使用天氣卡，先選可愛卡片再選生活短詞；中年級增加原因與需求詞；高年級加入更細緻的情緒詞。</p>
             <div class="button-row">
               <button id="saveSessionBtn" class="primary-btn">建立 / 更新活動</button>
               <button id="loadTeacherDataBtn" class="ghost-btn" title="重新讀取今天完整打卡資料">重新整理</button>
@@ -221,6 +232,7 @@
                 <tr>
                   <th>座號</th>
                   <th>象限</th>
+                  <th>天氣卡</th>
                   <th>情緒詞</th>
                   <th>原因</th>
                   <th>需要</th>
