@@ -544,6 +544,19 @@ textarea {
   font-weight: 900;
 }
 
+.public-dot.is-group {
+  min-width: 48px;
+  height: 36px;
+  border-width: 4px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.28);
+  font-size: .82rem;
+}
+
+.public-dot.is-mixed {
+  outline: 3px solid rgba(255, 255, 255, .75);
+  outline-offset: 2px;
+}
+
 .selection-summary {
   display: flex;
   justify-content: space-between;
@@ -850,6 +863,36 @@ th {
 .modal-supports {
   border-top: 1px solid var(--line);
   padding-top: 14px;
+}
+
+.group-entry-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.group-entry {
+  display: grid;
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  padding: 10px;
+}
+
+.group-entry b {
+  font-size: 1rem;
+}
+
+.group-entry span,
+.group-entry small {
+  color: var(--muted);
+  font-weight: 800;
+}
+
+.group-entry p {
+  margin: 0;
+  font-weight: 900;
 }
 
 .vocab-cell b {

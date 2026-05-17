@@ -593,18 +593,53 @@ function updateWall() {
 function renderPublicMeter(entries) {
   const meter = $("#publicMeter");
   meter.innerHTML = "";
-  entries.forEach(entry => {
+  groupPublicEntries(entries).forEach(group => {
+    const entry = group.entries[0];
     const dot = document.createElement("button");
-    dot.className = "public-dot";
+    dot.className = `public-dot${group.entries.length > 1 ? " is-group" : ""}${group.mixedQuadrants ? " is-mixed" : ""}`;
     dot.type = "button";
-    dot.style.left = `${entry.x}%`;
-    dot.style.top = `${100 - entry.y}%`;
-    dot.style.background = quadrantMeta[entry.quadrant]?.color || "#333";
-    dot.textContent = entry.quadrant === "unknown" ? `${entry.seatNo}?` : entry.seatNo;
-    dot.title = `${entry.seatNo}號：${entry.emotionWords.join("、")}`;
-    dot.addEventListener("click", () => openStudentModal(entry));
+    dot.style.left = `${group.x}%`;
+    dot.style.top = `${100 - group.y}%`;
+    dot.style.background = group.mixedQuadrants ? "#6f6c63" : quadrantMeta[group.quadrant]?.color || "#333";
+    dot.textContent = group.entries.length > 1
+      ? `${group.entries.length}人`
+      : (entry.quadrant === "unknown" ? `${entry.seatNo}?` : entry.seatNo);
+    dot.title = group.entries.length > 1
+      ? `${group.entries.length}人：${group.entries.map(item => `${item.seatNo}號`).join("、")}`
+      : `${entry.seatNo}號：${entry.emotionWords.join("、")}`;
+    dot.addEventListener("click", () => {
+      if (group.entries.length > 1) {
+        openGroupModal(group);
+      } else {
+        openStudentModal(entry);
+      }
+    });
     meter.appendChild(dot);
   });
+}
+
+function groupPublicEntries(entries) {
+  const groups = [];
+  const threshold = 3;
+  [...entries].sort((a, b) => a.seatNo - b.seatNo).forEach(entry => {
+    const match = groups.find(group => Math.abs(group.x - entry.x) <= threshold && Math.abs(group.y - entry.y) <= threshold);
+    if (match) {
+      match.entries.push(entry);
+      match.x = Math.round(match.entries.reduce((sum, item) => sum + item.x, 0) / match.entries.length);
+      match.y = Math.round(match.entries.reduce((sum, item) => sum + item.y, 0) / match.entries.length);
+    } else {
+      groups.push({ x: entry.x, y: entry.y, entries: [entry] });
+    }
+  });
+  groups.forEach(group => {
+    const quadrantCounts = group.entries.reduce((counts, entry) => {
+      counts[entry.quadrant] = (counts[entry.quadrant] || 0) + 1;
+      return counts;
+    }, {});
+    group.quadrant = Object.entries(quadrantCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || group.entries[0]?.quadrant;
+    group.mixedQuadrants = Object.keys(quadrantCounts).length > 1;
+  });
+  return groups;
 }
 
 function openStudentModal(entry) {
@@ -619,6 +654,35 @@ function openStudentModal(entry) {
     ? supportIds.map(id => `<span class="support-card">${escapeHtml(resolveSupportText(id))}</span>`).join("")
     : "<p class='hint'>目前還沒有收到支持句。</p>";
   $("#studentModal").hidden = false;
+}
+
+function openGroupModal(group) {
+  const sortedEntries = [...group.entries].sort((a, b) => a.seatNo - b.seatNo);
+  $("#modalSeatTitle").textContent = `同一個心情位置：${sortedEntries.length} 人`;
+  $("#modalMoodInfo").innerHTML = `
+    <span class="modal-chip">${escapeHtml(group.mixedQuadrants ? "多種情緒區" : quadrantMeta[group.quadrant]?.label || group.quadrant)}</span>
+    <p>這些座號在展示牆上的位置很接近。</p>
+    <div class="group-entry-list">
+      ${sortedEntries.map(entry => `
+        <article class="group-entry">
+          <b>${entry.seatNo} 號</b>
+          <span>${escapeHtml(quadrantMeta[entry.quadrant]?.label || entry.quadrant)}</span>
+          ${entry.weatherId ? `<span>${escapeHtml(getWeatherCard(entry.weatherId)?.title || entry.weatherId)}</span>` : ""}
+          <p>${escapeHtml((entry.emotionWords || []).join("、") || "尚未選擇情緒詞")}</p>
+          <small>${renderSupportSummary(entry)}</small>
+        </article>
+      `).join("")}
+    </div>
+  `;
+  $("#modalSupportList").innerHTML = "<p class='hint'>支持句仍可用展示牆右側的「給座號」送給指定同學。</p>";
+  $("#studentModal").hidden = false;
+}
+
+function renderSupportSummary(entry) {
+  const supportIds = Array.isArray(entry.supportCards) ? entry.supportCards : [];
+  return supportIds.length
+    ? `收到支持：${supportIds.map(id => resolveSupportText(id)).join("、")}`
+    : "目前還沒有收到支持句";
 }
 
 function closeStudentModal() {
