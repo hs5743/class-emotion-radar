@@ -152,6 +152,8 @@ const state = {
   auth: null,
   user: null,
   unsubWall: null,
+  unsubSession: null,
+  applyingSessionUpdate: false,
   classId: "main",
   sessionId: todayKey(),
   session: {
@@ -179,7 +181,7 @@ if (firebaseReady) {
     state.user = user;
     updateAuthUi();
     if (user) {
-      loadCurrentSession();
+      subscribeCurrentSession();
       if (isConfiguredTeacher()) loadTeacherData({ silent: true });
     }
   });
@@ -192,17 +194,18 @@ document.addEventListener("DOMContentLoaded", () => {
   renderVocabGrid();
   setDefaultInputs();
   bindModalUi();
-  loadDemoData();
+  if (!firebaseReady) loadDemoData();
   renderTodayDisplay();
   renderSeatGrid();
   renderRecommendedWords();
   updateWall();
-  loadCurrentSession();
+  subscribeCurrentSession();
   subscribeWall(false);
   loadEmotionHistory();
   setupDateWatcher();
   updateAuthUi();
   if (!firebaseReady) {
+    setSessionSaveStatus("示範模式：資料只存在這台瀏覽器，不會跨瀏覽器同步。", "dirty");
     toast("目前使用示範模式。填入 firebase-config.js 後即可連接資料庫。");
   }
 });
@@ -214,6 +217,11 @@ function bindUi() {
   $("#moodMeter").addEventListener("click", handleMeterClick);
   $("#teacherGradeBand").addEventListener("change", updateStudentInputMode);
   $("#teacherLowerDisplayMode").addEventListener("change", updateStudentInputMode);
+  ["#teacherClassName", "#teacherClassSize", "#teacherVocabMode", "#teacherGradeBand", "#teacherLowerDisplayMode"].forEach(selector => {
+    const el = $(selector);
+    el.addEventListener("input", markSessionDirty);
+    el.addEventListener("change", markSessionDirty);
+  });
   $("#submitBtn").addEventListener("click", submitCheckin);
   $("#refreshWallBtn").addEventListener("click", () => subscribeWall(true));
   $("#teacherLoginBtn").addEventListener("click", teacherLogin);
@@ -267,7 +275,7 @@ function ensureCurrentDate() {
   renderRecommendedWords();
   renderTeacherRows();
   updateWall();
-  loadCurrentSession();
+  subscribeCurrentSession();
   subscribeWall(false);
   loadEmotionHistory();
   toast("日期已變更，已切換到今天的打卡資料。");
@@ -377,19 +385,30 @@ function renderRecommendedWords() {
   });
 }
 
-async function loadCurrentSession() {
-  if (!firebaseReady) return;
-  try {
-    const snap = await getDoc(sessionRef(state.classId, state.sessionId));
+function subscribeCurrentSession() {
+  if (state.unsubSession) {
+    state.unsubSession();
+    state.unsubSession = null;
+  }
+  if (!firebaseReady) {
+    loadDemoData();
+    return;
+  }
+
+  const ref = sessionRef(state.classId, state.sessionId);
+  state.unsubSession = onSnapshot(ref, snap => {
     if (snap.exists()) {
       state.session = normalizeSession(snap.data());
       updateSessionUi();
-    } else if (state.user?.email) {
-      await saveTeacherSession({ silent: true });
+      setSessionSaveStatus("已同步 Firebase 設定。", "saved");
+    } else {
+      updateSessionUi();
+      setSessionSaveStatus("尚未建立今日活動設定，請教師登入後按「建立 / 更新活動」。", "dirty");
     }
-  } catch (error) {
-    toast(error.message || "班級設定讀取失敗，先使用預設設定。");
-  }
+  }, error => {
+    setSessionSaveStatus("班級設定同步失敗，請重新整理或檢查權限。", "error");
+    toast(error.message || "班級設定同步失敗。");
+  });
 }
 
 function renderSeatGrid() {
@@ -875,6 +894,18 @@ function isConfiguredTeacher() {
   return adminEmails.length === 0 || adminEmails.includes(state.user.email);
 }
 
+function markSessionDirty() {
+  if (state.applyingSessionUpdate) return;
+  setSessionSaveStatus(firebaseReady ? "尚未儲存，請按「建立 / 更新活動」。" : "示範模式：尚未更新本機設定。", "dirty");
+}
+
+function setSessionSaveStatus(message, status = "") {
+  const box = $("#sessionSaveStatus");
+  if (!box) return;
+  box.textContent = message;
+  box.dataset.status = status;
+}
+
 async function saveTeacherSession(options = {}) {
   const classId = cleanId($("#teacherClassId").value);
   const sessionId = cleanId($("#teacherSessionId").value);
@@ -896,23 +927,31 @@ async function saveTeacherSession(options = {}) {
 
   if (!firebaseReady) {
     saveLocalDemo();
-    if (!options.silent) toast("示範模式：已更新活動設定。");
+    setSessionSaveStatus("示範模式：已更新本機設定，但不會跨瀏覽器同步。", "dirty");
+    if (!options.silent) toast("示範模式：已更新本機活動設定。");
     return;
   }
   if (!state.user?.email) return toast("請先用教師 Google 帳號登入。");
 
-  await setDoc(classRef(classId), {
-    className: session.className,
-    classSize: session.classSize,
-    teacherEmails: [state.user.email],
-    updatedAt: serverTimestamp()
-  }, { merge: true });
-  await setDoc(sessionRef(classId, sessionId), {
-    ...session,
-    updatedAt: serverTimestamp()
-  }, { merge: true });
-  if (isConfiguredTeacher()) await loadTeacherData({ silent: true });
-  if (!options.silent) toast("活動已建立 / 更新。");
+  try {
+    setSessionSaveStatus("正在儲存到 Firebase...", "saving");
+    await setDoc(classRef(classId), {
+      className: session.className,
+      classSize: session.classSize,
+      teacherEmails: [state.user.email],
+      updatedAt: serverTimestamp()
+    }, { merge: true });
+    await setDoc(sessionRef(classId, sessionId), {
+      ...session,
+      updatedAt: serverTimestamp()
+    }, { merge: true });
+    if (isConfiguredTeacher()) await loadTeacherData({ silent: true });
+    setSessionSaveStatus("已儲存到 Firebase，學生端會自動同步。", "saved");
+    if (!options.silent) toast("已儲存到 Firebase，學生端會自動同步。");
+  } catch (error) {
+    setSessionSaveStatus("儲存失敗，請檢查網路或教師權限。", "error");
+    toast(error.message || "活動設定儲存失敗。");
+  }
 }
 
 async function loadTeacherData(options = {}) {
@@ -1070,11 +1109,13 @@ function renderVocabGrid() {
 }
 
 function updateSessionUi() {
+  state.applyingSessionUpdate = true;
   $("#teacherClassName").value = state.session.className || "";
   $("#teacherClassSize").value = state.session.classSize || 30;
   $("#teacherVocabMode").value = state.session.vocabMode || "simple";
   $("#teacherGradeBand").value = state.session.gradeBand || "middle";
   $("#teacherLowerDisplayMode").value = state.session.lowerDisplayMode || "weather";
+  state.applyingSessionUpdate = false;
   const subtitle = $("#classSubtitle");
   if (subtitle) subtitle.textContent = `${state.session.className || "今日"}｜今日情緒天氣`;
   updateStudentInputMode();

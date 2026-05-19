@@ -716,6 +716,39 @@ textarea {
   padding: 14px;
 }
 
+.save-status {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f6f0df;
+  color: var(--muted);
+  padding: 10px 12px;
+  font-weight: 800;
+}
+
+.save-status[data-status="saved"] {
+  border-color: #b8d9a8;
+  background: #edf8e8;
+  color: #345d31;
+}
+
+.save-status[data-status="dirty"] {
+  border-color: #f3d283;
+  background: #fff4c7;
+  color: #76540b;
+}
+
+.save-status[data-status="saving"] {
+  border-color: #a9d3dc;
+  background: #eef9fb;
+  color: #2f6672;
+}
+
+.save-status[data-status="error"] {
+  border-color: #efa1a0;
+  background: #ffe7e7;
+  color: #8a302d;
+}
+
 .public-meter-panel {
   padding: 22px;
 }
